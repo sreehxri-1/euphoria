@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Euphoria 2k26 — Way to Latveria | RCSS CS Dept AR Monument</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="viewport-wrap">
+    <video id="camera-video" autoplay playsinline muted></video>
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Native AR Mode (<model-viewer> activates automatically when online/HTTPS on mobile) -->
+    <model-viewer
+      id="ar-model-viewer"
+      src="euphoria-2k26-latveria.glb"
+      ios-src="euphoria-2k26-latveria.usdz"
+      alt="Euphoria 2k26 Way to Latveria 3D AR Monument - Computer Science Department, Rajagiri College of Social Sciences"
+      ar
+      ar-modes="webxr scene-viewer quick-look"
+      ar-placement="floor"
+      ar-scale="auto"
+      camera-controls
+      autoplay
+      auto-rotate
+      shadow-intensity="1.4"
+      exposure="1.15"
+      environment-image="neutral">
+    </model-viewer>
+  </div>
+
+  <header class="hud-top">
+    <div class="brand-card">
+      <div class="brand-kicker">Rajagiri College of Social Sciences • Computer Science Department</div>
+      <div class="brand-title">EUPHORIA 2K26</div>
+      <div class="brand-tagline">WAY TO LATVERIA</div>
+      <div class="brand-dept">
+        AR-Ready 3D Portal Monument with Earth-Burst Emergence &amp; 12s Showcase Loop.<br />
+        Grounded at <code>y = 0</code> for real-world floor &amp; tabletop surface placement.
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="btn-replay-burst" class="btn btn-primary">Replay Earth Burst</button>
+      <button id="btn-launch-ar" class="btn">Place on Real Surface (AR)</button>
+      <button id="btn-cam-ar" class="btn">Live Camera Preview</button>
+      <a href="euphoria-2k26-latveria.glb" download class="btn btn-gold">Download .GLB</a>
+      <a href="euphoria-2k26-latveria.usdz" download class="btn btn-gold">Download .USDZ</a>
+    </div>
+  </header>
+
+  <footer class="hud-bottom">
+    <div class="control-bar">
+      <button id="btn-play" class="pill active">Pause</button>
+      <button id="btn-loop-mode" class="pill">Full Re-Burst Loop</button>
+      <button id="btn-orbit" class="pill active">Auto-Orbit</button>
+      <button class="pill" data-speed="0.5">0.5x</button>
+      <button class="pill active" data-speed="1">1x</button>
+      <button class="pill" data-speed="2">2x</button>
+      <span style="opacity:0.35">|</span>
+      <button class="pill" data-cam="front">Front</button>
+      <button class="pill" data-cam="hero">3/4 Hero</button>
+      <button class="pill" data-cam="plaque">Dept Plaque</button>
+      <button class="pill" data-cam="top">Top</button>
+    </div>
+
+    <div id="status-chip" class="status-chip">Loading Euphoria 2k26 AR Monument…</div>
+  </footer>
+
+  <div id="ar-modal">
+    <div class="modal-card">
+      <h2>Deploy AR on Real Surfaces</h2>
+      <p>
+        This monument includes both <strong>GLB</strong> (Android Scene Viewer &amp; WebXR) and
+        <strong>USDZ</strong> (Apple iOS AR Quick Look) with the Earth-Burst emergence intro and grounded real-surface contact shadow.
+      </p>
+      <ul>
+        <li><strong>Android / iOS Mobile Browser:</strong> Serve this folder over HTTPS (e.g. GitHub Pages, Netlify, or <code>npx serve</code> + tunnel) and tap <em>Place on Real Surface (AR)</em>.</li>
+        <li><strong>Direct File AR:</strong> AirDrop or share <code>euphoria-2k26-latveria.usdz</code> to an iPhone/iPad (opens straight into AR Quick Look on any floor/table), or open <code>euphoria-2k26-latveria.glb</code> on Android.</li>
+        <li><strong>Desktop Preview:</strong> Drag to orbit, scroll to zoom, or click <em>Live Camera Preview</em> to test AR overlay on your webcam!</li>
+      </ul>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button id="btn-close-modal" class="btn btn-primary">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { GlbViewer } from "./glb_viewer.js";
+
+    const canvas = document.getElementById("webgl-canvas");
+    const statusChip = document.getElementById("status-chip");
+    const mv = document.getElementById("ar-model-viewer");
+    const video = document.getElementById("camera-video");
+    const modal = document.getElementById("ar-modal");
+
+    const viewer = new GlbViewer(canvas, (doc) => {
+      const prims = doc.meshes.reduce((acc, m) => acc + m.primitives.length, 0);
+      statusChip.textContent = `WebGL2 Studio • ${doc.nodes.length} nodes • ${prims} primitives • Earth-Burst + 12s Loop`;
+    });
+    viewer.load("euphoria-2k26-latveria.glb").catch((err) => {
+      statusChip.textContent = "Error loading GLB: " + err.message;
+    });
+
+    const btnReplay = document.getElementById("btn-replay-burst");
+    btnReplay.addEventListener("click", () => {
+      viewer.replayBurst();
+      btnPlay.textContent = "Pause";
+      btnPlay.classList.add("active");
+    });
+
+    const btnLoopMode = document.getElementById("btn-loop-mode");
+    btnLoopMode.addEventListener("click", () => {
+      const isFull = viewer.loopMode === "full";
+      viewer.loopMode = isFull ? "showcase" : "full";
+      btnLoopMode.classList.toggle("active", !isFull);
+    });
+
+    // Optional enhancement: load <model-viewer> from Google CDN when online for native Scene Viewer / Quick Look
+    const mvScript = document.createElement("script");
+    mvScript.type = "module";
+    mvScript.src = "https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js";
+    mvScript.onload = () => {
+      // Keep WebGL2 Studio visible on desktop, or activate native AR button
+      window.__mvReady = true;
+    };
+    mvScript.onerror = () => {
+      window.__mvReady = false;
+    };
+    document.head.appendChild(mvScript);
+
+    const btnPlay = document.getElementById("btn-play");
+    btnPlay.addEventListener("click", () => {
+      viewer.playing = !viewer.playing;
+      btnPlay.textContent = viewer.playing ? "Pause" : "Play";
+      btnPlay.classList.toggle("active", viewer.playing);
+    });
+
+    const btnOrbit = document.getElementById("btn-orbit");
+    btnOrbit.addEventListener("click", () => {
+      viewer.autoOrbit = !viewer.autoOrbit;
+      btnOrbit.classList.toggle("active", viewer.autoOrbit);
+    });
+
+    document.querySelectorAll("[data-speed]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-speed]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        viewer.speed = parseFloat(btn.dataset.speed);
+      });
+    });
+
+    document.querySelectorAll("[data-cam]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btnOrbit.classList.remove("active");
+        viewer.setCameraPreset(btn.dataset.cam);
+      });
+    });
+
+    let camStream = null;
+    const btnCamAr = document.getElementById("btn-cam-ar");
+    btnCamAr.addEventListener("click", async () => {
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+        video.style.display = "none";
+        btnCamAr.textContent = "Live Camera Preview";
+        return;
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        video.srcObject = camStream;
+        video.style.display = "block";
+        btnCamAr.textContent = "Exit Camera AR";
+      } catch (e) {
+        modal.classList.add("open");
+      }
+    });
+
+    document.getElementById("btn-launch-ar").addEventListener("click", () => {
+      if (window.__mvReady && mv && mv.canActivateAR) {
+        mv.style.display = "block";
+        mv.activateAR();
+      } else {
+        modal.classList.add("open");
+      }
+    });
+    document.getElementById("btn-close-modal").addEventListener("click", () => {
+      modal.classList.remove("open");
+    });
+  </script>
+</body>
+</html>
