@@ -46,13 +46,19 @@
         <h1 class="opening-title">WAY TO LATVERIA</h1>
         <p class="opening-desc">
           The Awakening of an Ancient Kingdom — a 68-second cinematic 3D &amp; Augmented Reality experience
-          with subterranean destruction, ancient mechanisms, dynamic extruded typography, fireworks, and spatial audio.
+          with subterranean destruction, ancient mechanisms, dynamic extruded typography, fireworks, spatial audio, and interactive AR Games.
         </p>
 
         <div class="opening-actions">
           <button id="btn-exp-ar" class="cta-btn cta-ar">EXPERIENCE IN AR</button>
           <button id="btn-watch-3d" class="cta-btn cta-3d">WATCH IN 3D</button>
           <button id="btn-replay-open" class="cta-btn cta-replay">REPLAY EXPERIENCE</button>
+        </div>
+
+        <div class="opening-games-row">
+          <span class="games-label">INTERACTIVE AR GAMES:</span>
+          <button id="btn-open-game-defender" class="hud-btn hud-btn-emerald">Play Rune Defender</button>
+          <button id="btn-open-game-hunt" class="hud-btn hud-btn-gold">Play Relic Hunter</button>
         </div>
 
         <a
@@ -66,7 +72,7 @@
       </div>
     </section>
 
-    <!-- Live Playback & AR Controls HUD -->
+    <!-- Live Playback, AR Placement & AR Game HUD -->
     <div id="hud-overlay">
       <header class="hud-top">
         <div class="scene-pill">
@@ -76,10 +82,14 @@
 
         <div class="hud-right-tools">
           <button id="btn-enter-ar-hud" class="hud-btn hud-btn-emerald">EXPERIENCE IN AR</button>
+          <button id="btn-game-defender-hud" class="hud-btn">Rune Defender</button>
+          <button id="btn-game-hunt-hud" class="hud-btn">Relic Hunter</button>
+          <button id="btn-game-exit-hud" class="hud-btn hud-btn-danger" style="display:none">Exit Game</button>
           <a id="ios-quicklook-link" rel="ar" href="./assets/models/way-to-latveria-ar.usdz" class="hud-btn hud-btn-gold" style="display:none">
             <img alt="" style="display:none" />
             iOS Quick Look
           </a>
+          <a id="android-sceneviewer-link" href="#" class="hud-btn hud-btn-gold" style="display:none">Scene Viewer</a>
           <select id="quality-select" class="hud-select" title="Render Quality">
             <option value="high">Quality: High</option>
             <option value="balanced">Quality: Balanced</option>
@@ -88,16 +98,27 @@
         </div>
       </header>
 
-      <!-- AR Surface Placement Bar -->
+      <!-- AR Surface Placement Controls -->
       <div id="ar-controls-bar" class="ar-bar" style="display:none">
         <span id="ar-hint-text" class="ar-hint">Scan horizontal surface…</span>
         <button id="btn-ar-place" class="hud-btn hud-btn-emerald">Place Kingdom</button>
         <button id="btn-ar-reposition" class="hud-btn">Reposition</button>
         <label class="scale-wrap">
           Scale
-          <input id="ar-scale-slider" type="range" min="0.18" max="1.6" step="0.02" value="0.42" />
+          <input id="ar-scale-slider" type="range" min="0.16" max="1.8" step="0.02" value="0.44" />
         </label>
         <button id="btn-ar-exit" class="hud-btn hud-btn-danger">Exit AR</button>
+      </div>
+
+      <!-- AR Games Score & Aim Bar -->
+      <div id="game-hud-bar" class="game-bar" style="display:none">
+        <strong id="game-hud-title">RUNE DEFENDER</strong>
+        <span id="game-score" class="game-stat">Score: 0</span>
+        <span id="game-combo" class="game-combo">x1</span>
+        <span id="game-lives" class="game-lives">Shields: ◆◆◆</span>
+        <span id="game-timer" class="game-stat">45s</span>
+        <span id="game-highscore" class="game-best">Best: 0</span>
+        <button id="btn-game-strike" class="hud-btn hud-btn-emerald">Strike Center</button>
       </div>
 
       <!-- Bottom Timeline & Audio Bar -->
@@ -118,6 +139,18 @@
           </label>
         </div>
       </footer>
+    </div>
+
+    <!-- AR Game Result Modal -->
+    <div id="game-result-modal">
+      <div class="game-result-card">
+        <h2 id="game-result-title">LATVERIA DEFENDED!</h2>
+        <p id="game-result-stats">Final Score: 0</p>
+        <div class="opening-actions" style="margin-top:16px">
+          <button id="btn-game-again" class="cta-btn cta-ar">PLAY AGAIN</button>
+          <button id="btn-game-back-show" class="cta-btn cta-3d">BACK TO SHOW</button>
+        </div>
+      </div>
     </div>
 
     <div id="ar-error-toast"></div>

@@ -8,6 +8,7 @@ import { DynamicTypography } from "./engine/DynamicTypography.js";
 import { AnimationTimeline } from "./engine/AnimationTimeline.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { ARManager } from "./ar/ARManager.js";
+import { ARGameManager } from "./games/ARGameManager.js";
 import { UIController } from "./ui/UIController.js";
 
 async function bootstrap() {
@@ -28,11 +29,12 @@ async function bootstrap() {
   const typography = new DynamicTypography(env.kingdomRoot, particles, (kind, shake) => {
     if (shake) env.triggerCameraShake(shake);
     if (kind === "heavy_land" || kind === "finale_bass") audio.playBassDrop(1.0);
-    else if (kind === "shatter") audio.playStoneCrack();
-    else if (kind === "text_land") audio.playStoneCrack();
+    else if (kind === "shatter" || kind === "text_land") audio.playStoneCrack();
   });
 
   let ui = null;
+  let timeline = null;
+  let gameManager = null;
 
   const arManager = new ARManager({
     env,
@@ -40,9 +42,18 @@ async function bootstrap() {
     videoEl,
     overlayEl,
     onStateChange: (state) => ui?.onARStateChange(state),
+    onFirstPlace: () => {
+      if (gameManager?.active) {
+        timeline.seek(44.5);
+        timeline.pause();
+      } else {
+        timeline.replay();
+      }
+      ui?.syncPlayButton();
+    },
   });
 
-  const timeline = new AnimationTimeline({
+  timeline = new AnimationTimeline({
     env,
     particles,
     fireworks,
@@ -51,13 +62,20 @@ async function bootstrap() {
     onSceneChange: (sceneObj) => ui?.onSceneChange(sceneObj),
   });
 
-  ui = new UIController({ timeline, audio, arManager, env });
+  gameManager = new ARGameManager({
+    env,
+    particles,
+    fireworks,
+    audio,
+    arManager,
+    onGameUpdate: (state) => ui?.onGameUpdate(state),
+  });
 
-  // Sync quality dropdown to detected device tier
+  ui = new UIController({ timeline, audio, arManager, gameManager, env });
+
   const qSelect = document.getElementById("quality-select");
   if (qSelect) qSelect.value = capabilities.recommendedQuality;
 
-  // Stage 1: Load initial GLB + Font Geometry with progress percentage
   ui.setLoadingProgress(8, "Detecting AR & GPU Capabilities…");
   await env.loadInitialAssets((pct, msg) => ui.setLoadingProgress(pct, msg));
 
@@ -68,10 +86,10 @@ async function bootstrap() {
   timeline.applyAtTime(0.0, 0.016);
   ui.hideLoadingScreen();
 
-  // Stage 2: Lazy-load remaining 3D modules (Four Pillars & Royal Monument Core) in background
+  // Lazy-load Pillars & Royal Core modules in background
   setTimeout(() => {
     env.lazyLoadRemainingAssets();
-  }, 450);
+  }, 400);
 
   window.addEventListener("resize", () => env.resize());
 
@@ -82,13 +100,23 @@ async function bootstrap() {
       arManager.updateXRFrame(xrFrame);
     }
     timeline.update(dt);
+    gameManager.update(dt);
     env.update(dt, timeline.elapsed);
     ui.updateFrame();
     env.render();
   });
 
-  // Expose debug handle for automated validation
-  window.__LATVERIA_APP__ = { env, timeline, typography, particles, fireworks, audio, arManager, config: EXPERIENCE_CONFIG };
+  window.__LATVERIA_APP__ = {
+    env,
+    timeline,
+    typography,
+    particles,
+    fireworks,
+    audio,
+    arManager,
+    gameManager,
+    config: EXPERIENCE_CONFIG,
+  };
 }
 
 bootstrap().catch((err) => {

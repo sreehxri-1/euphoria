@@ -30,20 +30,20 @@ export class EnvironmentManager {
       alpha: true,
       powerPreference: "high-performance",
     });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, capabilities.isMobile ? 1.5 : 2.0));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.localClippingEnabled = true;
     this.renderer.xr.enabled = true;
+    this.renderer.xr.setReferenceSpaceType("local");
 
-    // PMREM metallic environment for crisp gold & obsidian reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environment = this.envTexture;
     pmrem.dispose();
 
-    // Post-processing UnrealBloom (used in 3D browser mode, bypassed automatically during WebXR AR)
     this.composer = new EffectComposer(this.renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.bloomPass = new UnrealBloomPass(
@@ -61,11 +61,10 @@ export class EnvironmentManager {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.target.set(0, 1.15, 0);
-    this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 12.0;
+    this.controls.minDistance = 1.8;
+    this.controls.maxDistance = 14.0;
     this.controls.maxPolarAngle = Math.PI * 0.49;
 
-    // Root container anchored to ground (0,0,0) in 3D or placed onto AR surface
     this.kingdomRoot = new THREE.Group();
     this.kingdomRoot.name = "LatveriaKingdomRoot";
     this.scene.add(this.kingdomRoot);
@@ -78,6 +77,7 @@ export class EnvironmentManager {
     this.nodes = {};
     this.materials = {};
     this.arMode = false;
+    this.arBackdropMode = "none"; // 'none' | 'webxr' | 'camera' | 'simulated'
     this.shakeIntensity = 0;
 
     this._setupLighting();
@@ -86,10 +86,10 @@ export class EnvironmentManager {
   }
 
   _setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight(0x6bdba8, 0x0a1014, 0.65);
+    this.hemiLight = new THREE.HemisphereLight(0x6bdba8, 0x0a1014, 0.72);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xdff5ff, 1.85);
+    this.keyLight = new THREE.DirectionalLight(0xdff5ff, 1.9);
     this.keyLight.position.set(4.5, 8.0, 5.5);
     this.scene.add(this.keyLight);
 
@@ -97,7 +97,6 @@ export class EnvironmentManager {
     this.rimLight.position.set(-5.0, 4.2, -4.5);
     this.scene.add(this.rimLight);
 
-    // Dynamic subterranean & core emerald lights attached to kingdomRoot
     this.pitLight = new THREE.PointLight(0x16f588, 0.0, 7.5, 1.5);
     this.pitLight.position.set(0, 0.45, 0);
     this.kingdomRoot.add(this.pitLight);
@@ -108,7 +107,6 @@ export class EnvironmentManager {
   }
 
   _setupVolumetricBeams() {
-    // Custom additive GLSL volumetric light cone rising from underground pit / energy core
     const coneGeo = new THREE.CylinderGeometry(1.15, 0.42, 4.2, 32, 1, true);
     coneGeo.translate(0, 2.1, 0);
     this.beamUniforms = {
@@ -157,7 +155,6 @@ export class EnvironmentManager {
   }
 
   _setupGroundBackdrop() {
-    // Subtle dark obsidian horizon floor in 3D browser mode (hidden in AR!)
     const floorGeo = new THREE.CircleGeometry(14, 48);
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
@@ -168,13 +165,28 @@ export class EnvironmentManager {
     this.groundFloor = new THREE.Mesh(floorGeo, floorMat);
     this.groundFloor.position.y = -0.002;
     this.kingdomRoot.add(this.groundFloor);
+
+    // Virtual Surface Detection Grid for PC / Camera-free Simulated AR Mode
+    this.surfaceGrid = new THREE.GridHelper(12, 24, 0x16f588, 0x0f3b27);
+    this.surfaceGrid.position.y = -0.001;
+    this.surfaceGrid.material.transparent = true;
+    this.surfaceGrid.material.opacity = 0.42;
+    this.surfaceGrid.visible = false;
+    this.scene.add(this.surfaceGrid);
   }
 
-  setARMode(enabled) {
+  setARMode(enabled, backdropMode = "none") {
     this.arMode = enabled;
+    this.arBackdropMode = enabled ? backdropMode : "none";
+    this.renderer.setClearColor(0x000000, 0);
+
+    // Hide solid 3D backdrop floor in AR; show subtle surface grid in simulated AR
     this.groundFloor.visible = !enabled;
+    this.surfaceGrid.visible = enabled && backdropMode === "simulated";
     this.scene.fog = enabled ? null : new THREE.FogExp2(EXPERIENCE_CONFIG.palette.fog, 0.055);
-    this.controls.enabled = !enabled;
+
+    // Keep OrbitControls enabled in Simulated AR / 3D mode, disabled in WebXR / Camera AR
+    this.controls.enabled = !enabled || backdropMode === "simulated";
   }
 
   setQuality(tier) {
@@ -186,7 +198,6 @@ export class EnvironmentManager {
 
   async loadInitialAssets(onProgress) {
     const loader = new GLTFLoader();
-    // Load primary Stage 1-3 asset first so opening is ultra-fast (~1.5 MB)
     const gltf1 = await this._loadGLBWithProgress(loader, EXPERIENCE_CONFIG.assets.platformModel, (pct) => {
       onProgress?.(Math.round(pct * 0.65), "Awakening Ancient Stone Platform & Mechanism…");
     });
@@ -259,7 +270,7 @@ export class EnvironmentManager {
 
   update(dt, elapsed) {
     this.beamUniforms.uTime.value = elapsed;
-    if (!this.arMode) {
+    if (this.controls.enabled && !this.renderer.xr.isPresenting) {
       this.controls.update();
       if (this.shakeIntensity > 0.001) {
         const sx = (Math.random() - 0.5) * this.shakeIntensity;
@@ -274,6 +285,7 @@ export class EnvironmentManager {
   }
 
   render() {
+    // Bypass EffectComposer in AR or Mobile mode so alpha transparency over live camera/WebXR stays intact!
     if (this.renderer.xr.isPresenting || this.arMode || this.quality === "mobile") {
       this.renderer.render(this.scene, this.camera);
     } else {
@@ -282,6 +294,7 @@ export class EnvironmentManager {
   }
 
   resize() {
+    if (this.renderer.xr.isPresenting) return;
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
