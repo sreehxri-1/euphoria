@@ -86,19 +86,19 @@ async function bootstrap() {
   timeline.applyAtTime(0.0, 0.016);
   ui.hideLoadingScreen();
 
-  // Lazy-load Pillars & Royal Core modules in background
   setTimeout(() => {
     env.lazyLoadRemainingAssets();
-  }, 400);
+  }, 350);
 
   window.addEventListener("resize", () => env.resize());
 
   const clock = new THREE.Clock();
   env.renderer.setAnimationLoop((_timestamp, xrFrame) => {
-    const dt = Math.min(0.05, clock.getDelta());
+    const dt = Math.min(0.033, Math.max(0.001, clock.getDelta()));
     if (xrFrame) {
       arManager.updateXRFrame(xrFrame);
     }
+    arManager.update(dt);
     timeline.update(dt);
     gameManager.update(dt);
     env.update(dt, timeline.elapsed);

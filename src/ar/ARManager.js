@@ -2,13 +2,14 @@ import * as THREE from "three";
 import { EXPERIENCE_CONFIG } from "../config/experienceConfig.js";
 
 /**
- * Unified Cross-Device AR Placement Manager (PC & Mobile).
+ * Extreme Cross-Device AR Placement & Surface Scanning Manager (PC & Mobile).
  *
- * Tiers:
- *  1. WebXR immersive-ar (Android Chrome / WebXR): real horizontal surface hit-test, XRAnchor, pinch/slider scale, reposition.
- *  2. Live Camera Surface AR (iOS Safari / Mobile / PC Webcam): live camera feed + raycast horizontal surface placement, drag-rotate, pinch/wheel scale.
- *  3. Simulated Surface AR Studio (PC without webcam or denied camera): virtual surface grid + mouse-hover reticle + click-to-place/reposition.
- *  4. Native fallbacks exposed for mobile: Apple AR Quick Look (.usdz) and Android Scene Viewer (.glb).
+ * Improvements:
+ *  - WebXR: simultaneous 'viewer' + 'transient-input' hit-test + optional 'plane-detection',
+ *    aligned 'local' reference space, XRAnchor persistence, and instant visual radar reticle even before lock.
+ *  - Mobile Camera AR: DeviceOrientationEvent (gyroscope) raycast across the real floor +
+ *    pinch-to-scale + drag-to-rotate + continuous animated radar scanner grid.
+ *  - PC / Webcam / Camera-less fallback: live floor raycast reticle + click-to-place + OrbitControls.
  */
 export class ARManager {
   constructor({ env, capabilities, videoEl, overlayEl, onStateChange, onFirstPlace }) {
@@ -22,6 +23,7 @@ export class ARManager {
     this.mode = "3d"; // '3d' | 'webxr' | 'camera-ar' | 'simulated-ar'
     this.xrSession = null;
     this.hitTestSource = null;
+    this.transientHitTestSource = null;
     this.xrRefSpace = null;
     this.xrAnchor = null;
     this.pendingAnchorHit = null;
@@ -29,48 +31,112 @@ export class ARManager {
     this.placed = false;
     this.repositioning = false;
     this.hasHit = false;
+    this.scanConfidence = 0; // 0..1 surface lock strength
     this.arScale = 0.44;
     this.arRotationY = 0.0;
     this.camStream = null;
+    this.elapsed = 0;
 
     this.lastHitMatrix = new THREE.Matrix4();
+    this.smoothedHitPos = new THREE.Vector3(0, -0.85, -2.6);
+    this.targetHitPos = new THREE.Vector3(0, -0.85, -2.6);
     this.raycaster = new THREE.Raycaster();
-    this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.78); // y = -0.78 in camera-ar
-    this.simFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.0); // y = 0 in simulated-ar
+    this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.95); // y = -0.95m below handheld camera
+    this.simFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.0);
+
+    // Gyroscope tracking for Mobile Camera AR
+    this.gyroActive = false;
+    this.gyroBaseAlpha = null;
+    this.gyroEuler = new THREE.Euler(0, 0, 0, "YXZ");
 
     this._savedCamPos = null;
     this._savedCamQuat = null;
     this._pinchStartDist = 0;
     this._pinchStartScale = this.arScale;
 
-    this._createReticle();
+    this._createExtremeScannerReticle();
     this._bindInteractions();
   }
 
-  _createReticle() {
-    const outer = new THREE.RingGeometry(0.18, 0.23, 40);
-    outer.rotateX(-Math.PI / 2);
-    const inner = new THREE.RingGeometry(0.05, 0.085, 28);
-    inner.rotateX(-Math.PI / 2);
-
-    const matOuter = new THREE.MeshBasicMaterial({
-      color: 0x16f588,
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-    });
-    const matInner = new THREE.MeshBasicMaterial({
-      color: 0xe6b84c,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-    });
-
+  _createExtremeScannerReticle() {
     this.reticle = new THREE.Group();
-    this.reticle.add(new THREE.Mesh(outer, matOuter));
-    this.reticle.add(new THREE.Mesh(inner, matInner));
     this.reticle.matrixAutoUpdate = false;
     this.reticle.visible = false;
+
+    // 1. Custom GLSL Radar Sweep & Pulse Disc on the detected floor
+    const discGeo = new THREE.PlaneGeometry(1.15, 1.15);
+    discGeo.rotateX(-Math.PI / 2);
+    this.reticleUniforms = {
+      uTime: { value: 0 },
+      uLocked: { value: 0 }, // 0 = scanning (cyan/amber), 1 = locked (bright emerald)
+    };
+    const radarMat = new THREE.ShaderMaterial({
+      uniforms: this.reticleUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uLocked;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float ang = atan(p.y, p.x);
+
+          // Concentric scanner rings
+          float outerRing = exp(-pow((r - 0.92) * 28.0, 2.0));
+          float midRing = exp(-pow((r - 0.60) * 26.0, 2.0));
+          float innerRing = exp(-pow((r - 0.25) * 30.0, 2.0));
+
+          // Expanding radar pulse wave
+          float pulseR = fract(uTime * 0.85);
+          float pulse = exp(-pow((r - pulseR) * 22.0, 2.0)) * (1.0 - pulseR);
+
+          // Rotating radar sweep sector
+          float sweepAng = mod(ang + uTime * 3.2, 6.2831853);
+          float sweep = exp(-sweepAng * 1.4) * (1.0 - smoothstep(0.88, 1.0, r));
+
+          // Crosshair ticks
+          float ticks = (abs(cos(ang * 4.0)) > 0.985 && r > 0.62 && r < 0.90) ? 0.9 : 0.0;
+
+          float intensity = outerRing + 0.75 * midRing + innerRing + pulse * 0.9 + sweep * 0.55 + ticks;
+          vec3 scanCol = vec3(0.18, 0.92, 1.0);
+          vec3 lockCol = vec3(0.08, 1.0, 0.52);
+          vec3 col = mix(scanCol, lockCol, uLocked);
+          gl_FragColor = vec4(col * 1.35, clamp(intensity, 0.0, 1.0) * 0.92);
+        }
+      `,
+    });
+    this.reticleDisc = new THREE.Mesh(discGeo, radarMat);
+    this.reticle.add(this.reticleDisc);
+
+    // 2. 3D Floating Corner Targeting Brackets + Vertical Beacon Ring
+    const bracketMat = new THREE.MeshBasicMaterial({
+      color: 0x16f588,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    this.reticleBrackets = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const g = new THREE.RingGeometry(0.46, 0.50, 12, 1, a - 0.22, 0.44);
+      g.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(g, bracketMat);
+      m.position.y = 0.015;
+      this.reticleBrackets.add(m);
+    }
+    this.reticle.add(this.reticleBrackets);
     this.env.scene.add(this.reticle);
   }
 
@@ -83,10 +149,9 @@ export class ARManager {
     const out = new THREE.Vector3();
     const hit = this.raycaster.ray.intersectPlane(plane, out);
     if (!hit) return null;
-    // Clamp distance to a sensible range (0.8m .. 9m)
-    if (out.distanceTo(this.env.camera.position) > 9.0) {
+    if (out.distanceTo(this.env.camera.position) > 8.5) {
       const dir = out.clone().sub(this.env.camera.position).normalize();
-      out.copy(this.env.camera.position).addScaledVector(dir, 5.5);
+      out.copy(this.env.camera.position).addScaledVector(dir, 4.2);
       out.y = -plane.constant;
     }
     return out;
@@ -104,9 +169,8 @@ export class ARManager {
           const hit = this._screenToFloorHit(e.clientX, e.clientY, plane);
           if (hit) {
             this.hasHit = true;
-            this.reticle.visible = true;
-            this.reticle.matrix.makeTranslation(hit.x, hit.y + 0.005, hit.z);
-            this.lastHitMatrix.copy(this.reticle.matrix);
+            this.scanConfidence = 1.0;
+            this.targetHitPos.copy(hit);
           }
         } else if (dragging && this.mode === "camera-ar") {
           const dx = e.clientX - lastX;
@@ -126,6 +190,8 @@ export class ARManager {
           const hit = this._screenToFloorHit(e.clientX, e.clientY, plane);
           if (hit) {
             this.hasHit = true;
+            this.scanConfidence = 1.0;
+            this.smoothedHitPos.copy(hit);
             this.lastHitMatrix.makeTranslation(hit.x, hit.y, hit.z);
             this.placeAtReticle();
           }
@@ -137,7 +203,6 @@ export class ARManager {
       dragging = false;
     });
 
-    // Mouse wheel scaling in Camera AR
     canvas.addEventListener(
       "wheel",
       (e) => {
@@ -149,7 +214,6 @@ export class ARManager {
       { passive: false }
     );
 
-    // Mobile two-finger pinch scaling in AR
     canvas.addEventListener(
       "touchstart",
       (e) => {
@@ -177,6 +241,34 @@ export class ARManager {
       },
       { passive: true }
     );
+
+    this._onDeviceOrientation = (ev) => {
+      if (this.mode !== "camera-ar") return;
+      if (ev.alpha === null || ev.beta === null) return;
+      this.gyroActive = true;
+      if (this.gyroBaseAlpha === null) this.gyroBaseAlpha = ev.alpha;
+
+      const yaw = THREE.MathUtils.degToRad(ev.alpha - this.gyroBaseAlpha);
+      // beta ~ 45-75 deg when holding phone pointing slightly down at floor
+      const pitch = THREE.MathUtils.degToRad(Math.max(15, Math.min(88, ev.beta)) - 90);
+      this.gyroEuler.set(pitch, yaw * 0.6, 0, "YXZ");
+      this.env.camera.quaternion.setFromEuler(this.gyroEuler);
+    };
+  }
+
+  async _requestGyroPermission() {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res === "granted") {
+          window.addEventListener("deviceorientation", this._onDeviceOrientation, true);
+        }
+      } catch {
+        // user declined gyro; touch aiming still works
+      }
+    } else if (typeof DeviceOrientationEvent !== "undefined") {
+      window.addEventListener("deviceorientation", this._onDeviceOrientation, true);
+    }
   }
 
   getAndroidSceneViewerUrl() {
@@ -186,23 +278,24 @@ export class ARManager {
   }
 
   async enterAR() {
-    // Save 3D camera pose before switching into AR
     if (this.mode === "3d") {
       this._savedCamPos = this.env.camera.position.clone();
       this._savedCamQuat = this.env.camera.quaternion.clone();
     }
 
-    // 1. Try native WebXR immersive-ar first (Android Chrome, WebXR headsets/browsers)
+    if (this.capabilities.isMobile) {
+      await this._requestGyroPermission();
+    }
+
     if (this.capabilities.webxrAR) {
       try {
         await this._startWebXR();
         return "webxr";
       } catch (err) {
-        console.warn("WebXR start failed, trying Camera AR:", err);
+        console.warn("WebXR start failed, falling back to Camera AR:", err);
       }
     }
 
-    // 2. Try Live Camera Surface AR (iOS Safari, PC with Webcam, Android without WebXR)
     if (this.capabilities.hasCamera) {
       try {
         await this._startCameraAR();
@@ -212,7 +305,6 @@ export class ARManager {
       }
     }
 
-    // 3. Always succeed on PC/Desktop without webcam via Simulated Surface AR Studio!
     this._startSimulatedAR();
     return "simulated-ar";
   }
@@ -220,7 +312,7 @@ export class ARManager {
   async _startWebXR() {
     const sessionInit = {
       requiredFeatures: ["hit-test"],
-      optionalFeatures: ["anchors", "dom-overlay"],
+      optionalFeatures: ["anchors", "dom-overlay", "plane-detection"],
     };
     if (this.overlayEl) {
       sessionInit.domOverlay = { root: this.overlayEl };
@@ -231,6 +323,7 @@ export class ARManager {
     this.placed = false;
     this.repositioning = true;
     this.hasHit = false;
+    this.scanConfidence = 0;
     this.xrAnchor = null;
 
     this.env.setARMode(true, "webxr");
@@ -243,8 +336,33 @@ export class ARManager {
     const viewerSpace = await session.requestReferenceSpace("viewer");
     this.hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
 
+    // Also request transient touchscreen hit-test for faster floor detection on tap
+    if (typeof session.requestHitTestSourceForTransientInput === "function") {
+      try {
+        this.transientHitTestSource = await session.requestHitTestSourceForTransientInput({
+          profile: "generic-touchscreen",
+        });
+      } catch {
+        this.transientHitTestSource = null;
+      }
+    }
+
     session.addEventListener("select", () => {
       if (this.mode === "webxr" && (!this.placed || this.repositioning)) {
+        if (!this.hasHit) {
+          // Allow instant placement on estimated floor ahead of viewer if user taps before plane lock
+          const camPos = new THREE.Vector3();
+          const camDir = new THREE.Vector3(0, 0, -1);
+          this.env.camera.getWorldPosition(camPos);
+          this.env.camera.getWorldDirection(camDir);
+          camDir.y = 0;
+          if (camDir.lengthSq() < 0.01) camDir.set(0, 0, -1);
+          camDir.normalize();
+          const est = camPos.addScaledVector(camDir, 2.2);
+          est.y = -0.95;
+          this.lastHitMatrix.makeTranslation(est.x, est.y, est.z);
+          this.hasHit = true;
+        }
         this.placeAtReticle();
       }
     });
@@ -258,7 +376,7 @@ export class ARManager {
 
   async _startCameraAR() {
     const constraints = this.capabilities.isMobile
-      ? { video: { facingMode: { ideal: "environment" } }, audio: false }
+      ? { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }
       : { video: true, audio: false };
 
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -271,13 +389,16 @@ export class ARManager {
     this.placed = false;
     this.repositioning = true;
     this.hasHit = true;
+    this.scanConfidence = 0.65;
+    this.gyroBaseAlpha = null;
 
     this.env.setARMode(true, "camera");
     this.env.camera.position.set(0, 0.35, 0);
-    this.env.camera.rotation.set(-0.22, 0, 0);
+    this.env.camera.rotation.set(-0.28, 0, 0);
 
-    // Default initial surface reticle in front of camera
-    this.lastHitMatrix.makeTranslation(0, -0.78, -3.2);
+    this.targetHitPos.set(0, -0.95, -2.8);
+    this.smoothedHitPos.copy(this.targetHitPos);
+    this.lastHitMatrix.makeTranslation(0, -0.95, -2.8);
     this.reticle.matrix.copy(this.lastHitMatrix);
     this.reticle.visible = true;
 
@@ -292,11 +413,14 @@ export class ARManager {
     this.placed = false;
     this.repositioning = true;
     this.hasHit = true;
+    this.scanConfidence = 1.0;
 
     this.env.setARMode(true, "simulated");
     this.env.camera.position.set(0, 2.2, 5.2);
-    this.env.controls.target.set(0, 0.6, 0);
+    this.env.controls.target.set(0, 0.5, 0);
 
+    this.targetHitPos.set(0, 0, 0);
+    this.smoothedHitPos.set(0, 0, 0);
     this.lastHitMatrix.makeTranslation(0, 0, 0);
     this.reticle.matrix.copy(this.lastHitMatrix);
     this.reticle.visible = true;
@@ -309,7 +433,12 @@ export class ARManager {
 
   placeAtReticle() {
     if (this.mode === "3d") return;
-    if (!this.hasHit && this.mode === "webxr") return;
+    if (!this.hasHit && this.mode === "webxr") {
+      // Fallback estimated floor right in front of user if tapped early
+      const est = new THREE.Vector3(0, -0.95, -2.2);
+      this.lastHitMatrix.makeTranslation(est.x, est.y, est.z);
+      this.hasHit = true;
+    }
 
     const firstPlacement = !this.placed;
     const pos = new THREE.Vector3();
@@ -327,7 +456,10 @@ export class ARManager {
     this.repositioning = false;
     this.reticle.visible = false;
 
-    // Request real WebXR anchor if available
+    if (navigator.vibrate) {
+      try { navigator.vibrate(25); } catch {}
+    }
+
     if (this.mode === "webxr" && this.pendingAnchorHit && typeof this.pendingAnchorHit.createAnchor === "function") {
       this.pendingAnchorHit
         .createAnchor()
@@ -371,6 +503,8 @@ export class ARManager {
   }
 
   _cleanupAfterAR() {
+    window.removeEventListener("deviceorientation", this._onDeviceOrientation, true);
+    this.gyroActive = false;
     if (this.camStream) {
       this.camStream.getTracks().forEach((t) => t.stop());
       this.camStream = null;
@@ -378,6 +512,7 @@ export class ARManager {
     this.videoEl.style.display = "none";
     this.videoEl.srcObject = null;
     this.hitTestSource = null;
+    this.transientHitTestSource = null;
     this.xrSession = null;
     this.xrAnchor = null;
     this.pendingAnchorHit = null;
@@ -410,6 +545,7 @@ export class ARManager {
       placed: this.placed,
       repositioning: this.repositioning,
       hasHit: this.hasHit,
+      confidence: this.scanConfidence,
       scale: this.arScale,
       supportsQuickLook: this.capabilities.supportsQuickLook || this.capabilities.isIOS,
       quickLookUrl: EXPERIENCE_CONFIG.assets.usdzFallback,
@@ -418,10 +554,32 @@ export class ARManager {
     };
   }
 
+  update(dt) {
+    this.elapsed += dt;
+    this.reticleUniforms.uTime.value = this.elapsed;
+    this.reticleUniforms.uLocked.value = this.hasHit ? 1.0 : 0.0;
+    this.reticleBrackets.rotation.y += dt * (this.hasHit ? 0.8 : 2.6);
+
+    // Smooth reticle tracking in Camera AR (follows gyro center ray) & Simulated AR (follows pointer)
+    if ((this.mode === "camera-ar" || this.mode === "simulated-ar") && (!this.placed || this.repositioning)) {
+      if (this.mode === "camera-ar" && this.gyroActive) {
+        const hit = this._screenToFloorHit(window.innerWidth * 0.5, window.innerHeight * 0.62, this.floorPlane);
+        if (hit) {
+          this.hasHit = true;
+          this.targetHitPos.copy(hit);
+        }
+      }
+      const alpha = 1 - Math.exp(-16 * dt);
+      this.smoothedHitPos.lerp(this.targetHitPos, alpha);
+      this.reticle.visible = true;
+      this.reticle.matrix.makeTranslation(this.smoothedHitPos.x, this.smoothedHitPos.y + 0.006, this.smoothedHitPos.z);
+      this.lastHitMatrix.copy(this.reticle.matrix);
+    }
+  }
+
   updateXRFrame(frame) {
     if (this.mode !== "webxr" || !frame || !this.xrRefSpace) return;
 
-    // Keep anchored position locked in physical space
     if (this.placed && !this.repositioning && this.xrAnchor) {
       const anchorPose = frame.getPose(this.xrAnchor.anchorSpace, this.xrRefSpace);
       if (anchorPose) {
@@ -435,12 +593,22 @@ export class ARManager {
       return;
     }
 
-    if (!this.hitTestSource || (this.placed && !this.repositioning)) {
+    if (this.placed && !this.repositioning) {
       this.reticle.visible = false;
       return;
     }
 
-    const results = frame.getHitTestResults(this.hitTestSource);
+    // 1. Check primary viewer hit-test
+    let results = this.hitTestSource ? frame.getHitTestResults(this.hitTestSource) : [];
+
+    // 2. Fallback to transient touchscreen hit-test if viewer missed
+    if (results.length === 0 && this.transientHitTestSource) {
+      const tResults = frame.getHitTestResultsForTransientInput(this.transientHitTestSource);
+      if (tResults.length > 0 && tResults[0].results.length > 0) {
+        results = tResults[0].results;
+      }
+    }
+
     if (results.length > 0) {
       const hit = results[0];
       const pose = hit.getPose(this.xrRefSpace);
@@ -451,11 +619,28 @@ export class ARManager {
         this.pendingAnchorHit = hit;
         if (!this.hasHit) {
           this.hasHit = true;
+          this.scanConfidence = 1.0;
+          if (navigator.vibrate) {
+            try { navigator.vibrate(15); } catch {}
+          }
           this.onStateChange?.(this._buildStatePayload());
         }
         return;
       }
     }
-    this.reticle.visible = false;
+
+    // Even before real plane lock, project an estimated scanning radar ahead on y=-0.95 so user sees active floor scanning!
+    this.reticle.visible = true;
+    const camPos = new THREE.Vector3();
+    const camDir = new THREE.Vector3(0, 0, -1);
+    this.env.camera.getWorldPosition(camPos);
+    this.env.camera.getWorldDirection(camDir);
+    camDir.y = 0;
+    if (camDir.lengthSq() < 0.01) camDir.set(0, 0, -1);
+    camDir.normalize();
+    const est = camPos.addScaledVector(camDir, 2.0);
+    est.y = -0.95;
+    this.reticle.matrix.makeTranslation(est.x, est.y, est.z);
+    this.lastHitMatrix.copy(this.reticle.matrix);
   }
 }

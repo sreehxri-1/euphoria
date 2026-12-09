@@ -228,6 +228,10 @@ export class EnvironmentManager {
         this._indexSceneNodes(this.modules.royalCore);
         onModuleLoaded?.("royalCore");
       }
+      // Pre-compile WebGL shaders so Scene 04/05 transitions have zero first-frame hitch
+      if (typeof this.renderer.compileAsync === "function") {
+        await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+      }
     } catch (err) {
       console.warn("Lazy module load warning:", err);
     }
@@ -272,12 +276,12 @@ export class EnvironmentManager {
     this.beamUniforms.uTime.value = elapsed;
     if (this.controls.enabled && !this.renderer.xr.isPresenting) {
       this.controls.update();
-      if (this.shakeIntensity > 0.001) {
-        const sx = (Math.random() - 0.5) * this.shakeIntensity;
-        const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.7;
+      if (this.shakeIntensity > 0.0005) {
+        const sx = Math.sin(elapsed * 48.0) * this.shakeIntensity * 0.45;
+        const sy = Math.cos(elapsed * 57.0) * this.shakeIntensity * 0.35;
         this.camera.position.x += sx;
         this.camera.position.y += sy;
-        this.shakeIntensity *= Math.pow(0.08, dt);
+        this.shakeIntensity *= Math.exp(-5.5 * dt);
       } else {
         this.shakeIntensity = 0;
       }

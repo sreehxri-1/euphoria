@@ -1,12 +1,15 @@
 import * as THREE from "three";
 
 /**
- * Interactive AR & 3D Mini-Games anchored inside the WAY TO LATVERIA Kingdom.
- * Works identically on Desktop PC (mouse click) and Mobile/AR (touch tap or WebXR aim/tap).
+ * Two Distinct Interactive 3D & AR Games anchored to the WAY TO LATVERIA Kingdom:
  *
- * Games:
- *  1. "defender" — RUNE DEFENDER: Shatter incoming void orbs before they strike the Emerald Core!
- *  2. "hunt"     — RELIC HUNTER: Collect floating Golden Relics & Emerald Runes around the Kingdom before they vanish!
+ *  1. "siege" — LATVERIA SIEGEBREAKER (Physics Projectile Cannon Demolition)
+ *     Aim & tap/click anywhere to fire blazing Emerald Plasma Meteors along a 3D arc
+ *     from your viewpoint to smash rotating golden shield walls & fortified monoliths!
+ *
+ *  2. "runes" — ARCANE RUNES TRIAL (3D Spatial Pillar Memory & Rhythm Puzzle)
+ *     The Four Monumental Stone Pillars light up with skyward emerald beams & musical
+ *     chimes in sequence. Walk/orbit around and tap the pillars in the exact order!
  */
 export class ARGameManager {
   constructor({ env, particles, fireworks, audio, arManager, onGameUpdate }) {
@@ -22,59 +25,125 @@ export class ARGameManager {
     this.env.kingdomRoot.add(this.root);
 
     this.active = false;
-    this.gameMode = "defender"; // 'defender' | 'hunt'
+    this.gameMode = "siege"; // 'siege' | 'runes'
     this.score = 0;
     this.combo = 1;
-    this.lives = 3;
-    this.timeLeft = 45.0;
-    this.spawnTimer = 0;
-    this.elapsed = 0;
+    this.round = 1;
+    this.timeLeft = 50.0;
     this.gameOver = false;
+    this.elapsed = 0;
     this.highScore = this._loadHighScore();
 
-    this.targets = [];
     this.raycaster = new THREE.Raycaster();
-    this.pointerDownPos = new THREE.Vector2();
 
-    // Shared geometries & materials for smooth mobile FPS
-    this._orbGeo = new THREE.OctahedronGeometry(0.18, 1);
-    this._haloGeo = new THREE.TorusGeometry(0.24, 0.02, 8, 20);
-    this._relicGeo = new THREE.OctahedronGeometry(0.17, 0);
-    this._ringGeo = new THREE.TorusGeometry(0.23, 0.022, 8, 24);
+    // Siegebreaker state
+    this.projectiles = [];
+    this.structures = [];
+    this.ammoCooldown = 0;
 
-    this._voidMat = new THREE.MeshStandardMaterial({
-      color: 0xaa22ff,
-      emissive: 0xff2266,
-      emissiveIntensity: 1.6,
-      roughness: 0.25,
-      metalness: 0.4,
-    });
-    this._voidRingMat = new THREE.MeshStandardMaterial({
-      color: 0xff5588,
-      emissive: 0xff2244,
-      emissiveIntensity: 1.8,
-    });
-    this._goldRelicMat = new THREE.MeshStandardMaterial({
-      color: 0xf7c948,
-      emissive: 0xaa7410,
-      emissiveIntensity: 1.1,
-      metalness: 0.92,
-      roughness: 0.18,
-    });
-    this._emeraldRelicMat = new THREE.MeshStandardMaterial({
-      color: 0x16f588,
+    // Arcane Runes state
+    this.pillarPads = [];
+    this.sequence = [];
+    this.playerStep = 0;
+    this.phase = "watch"; // 'watch' | 'input' | 'celebrate'
+    this.phaseTimer = 0;
+    this.activeBeamIdx = -1;
+
+    this._initSharedAssets();
+    this._bindInput();
+  }
+
+  _initSharedAssets() {
+    this._meteorGeo = new THREE.IcosahedronGeometry(0.11, 1);
+    this._meteorMat = new THREE.MeshStandardMaterial({
+      color: 0x36ffd2,
       emissive: 0x16f588,
-      emissiveIntensity: 1.6,
-      metalness: 0.3,
+      emissiveIntensity: 2.2,
       roughness: 0.15,
     });
 
-    this._bindInput();
+    this._monolithGeo = new THREE.BoxGeometry(0.32, 0.72, 0.24);
+    this._crystalGeo = new THREE.OctahedronGeometry(0.20, 0);
+    this._shieldGeo = new THREE.BoxGeometry(0.55, 0.42, 0.08);
+
+    this._obsidianMat = new THREE.MeshStandardMaterial({
+      color: 0x181c22,
+      metalness: 0.75,
+      roughness: 0.28,
+    });
+    this._goldMat = new THREE.MeshStandardMaterial({
+      color: 0xf0c250,
+      metalness: 0.94,
+      roughness: 0.18,
+      emissive: 0x553907,
+      emissiveIntensity: 0.7,
+    });
+    this._coreTargetMat = new THREE.MeshStandardMaterial({
+      color: 0xff3c78,
+      emissive: 0xff2266,
+      emissiveIntensity: 1.7,
+      roughness: 0.2,
+    });
+
+    // 4 Pillar Interactive Pads + Towering Light Beams for Arcane Runes
+    const pillarCoords = [
+      [1.18, 0.0, 1.18],
+      [-1.18, 0.0, 1.18],
+      [-1.18, 0.0, -1.18],
+      [1.18, 0.0, -1.18],
+    ];
+    const beamColors = [0x16f588, 0x36ffd2, 0xf2c249, 0x58ff7a];
+
+    for (let i = 0; i < 4; i++) {
+      const [px, , pz] = pillarCoords[i];
+      const padGroup = new THREE.Group();
+      padGroup.position.set(px, 0, pz);
+
+      // Generous invisible cylinder hit volume covering the entire pillar height!
+      const hitCyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.46, 2.3, 12),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitCyl.position.y = 1.15;
+      hitCyl.userData.pillarIndex = i;
+
+      // Glowing floor halo around pillar base
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.38, 0.48, 32),
+        new THREE.MeshBasicMaterial({
+          color: beamColors[i],
+          transparent: true,
+          opacity: 0.25,
+          side: THREE.DoubleSide,
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+
+      // Towering skyward light beam that erupts when pillar activates
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.38, 3.6, 20, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: beamColors[i],
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      beam.position.y = 1.8;
+
+      padGroup.add(hitCyl, ring, beam);
+      padGroup.visible = false;
+      this.root.add(padGroup);
+      this.pillarPads.push({ group: padGroup, hitCyl, ring, beam, flash: 0 });
+    }
   }
 
   _loadHighScore() {
     try {
-      return parseInt(localStorage.getItem("latveria_ar_highscore") || "0", 10) || 0;
+      return parseInt(localStorage.getItem("latveria_ar_highscore_v2") || "0", 10) || 0;
     } catch {
       return 0;
     }
@@ -82,26 +151,28 @@ export class ARGameManager {
 
   _saveHighScore(val) {
     try {
-      localStorage.setItem("latveria_ar_highscore", String(val));
-    } catch {
-      // ignore storage errors
-    }
+      localStorage.setItem("latveria_ar_highscore_v2", String(val));
+    } catch {}
   }
 
   _bindInput() {
-    const canvas = this.env.canvas;
-    canvas.addEventListener("pointerdown", (e) => {
-      this.pointerDownPos.set(e.clientX, e.clientY);
+    this.env.canvas.addEventListener("pointerdown", (e) => {
       if (!this.active || this.gameOver) return;
-      this._tryHitAtScreen(e.clientX, e.clientY);
+      // Ignore taps during placement if AR hasn't placed the Kingdom yet
+      if (this.arManager.mode !== "3d" && (!this.arManager.placed || this.arManager.repositioning)) return;
+
+      if (this.gameMode === "siege") {
+        this._fireMeteorAtScreen(e.clientX, e.clientY);
+      } else if (this.gameMode === "runes") {
+        this._tapPillarAtScreen(e.clientX, e.clientY);
+      }
     });
   }
 
-  startGame(mode = "defender") {
+  startGame(mode = "siege") {
     this.stopGame();
     this.audio.unlock();
 
-    // Ensure full Kingdom stage is visible for the game arena!
     if (this.env.modules.pillars) this.env.modules.pillars.visible = true;
     if (this.env.modules.royalCore) this.env.modules.royalCore.visible = true;
 
@@ -109,154 +180,224 @@ export class ARGameManager {
     this.gameMode = mode;
     this.score = 0;
     this.combo = 1;
-    this.lives = 3;
-    this.timeLeft = 45.0;
-    this.spawnTimer = 0.25;
+    this.round = 1;
+    this.timeLeft = mode === "siege" ? 50.0 : 60.0;
     this.gameOver = false;
+    this.ammoCooldown = 0;
 
+    if (mode === "siege") {
+      this._spawnSiegeWave(1);
+    } else {
+      for (const pad of this.pillarPads) pad.group.visible = true;
+      this._startRuneRound(1);
+    }
     this._notify("started");
   }
 
   stopGame() {
     this.active = false;
     this.gameOver = false;
-    for (const t of this.targets) {
-      this.root.remove(t.group);
+    for (const p of this.projectiles) this.root.remove(p.mesh);
+    for (const s of this.structures) this.root.remove(s.group);
+    for (const pad of this.pillarPads) {
+      pad.group.visible = false;
+      pad.flash = 0;
     }
-    this.targets = [];
+    this.projectiles = [];
+    this.structures = [];
+    this.sequence = [];
     this._notify("stopped");
   }
 
-  _spawnTarget() {
-    if (this.targets.length >= 9) return;
-    const group = new THREE.Group();
+  // =========================================================================
+  // GAME 1: LATVERIA SIEGEBREAKER (3D Physics Cannon Demolition)
+  // =========================================================================
+  _spawnSiegeWave(waveNum) {
+    for (const s of this.structures) this.root.remove(s.group);
+    this.structures = [];
 
-    if (this.gameMode === "defender") {
-      // Spawn corrupted void orb around perimeter flying toward Emerald Core (0, 0.92, 0)
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 2.35 + Math.random() * 0.45;
-      const y = 0.55 + Math.random() * 1.45;
-      group.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+    const count = Math.min(8, 4 + waveNum);
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + waveNum * 0.4;
+      const rad = 1.45 + (i % 2) * 0.35;
+      const g = new THREE.Group();
+      g.position.set(Math.cos(ang) * rad, 0.20, Math.sin(ang) * rad);
+      g.lookAt(0, 0.20, 0);
 
-      const core = new THREE.Mesh(this._orbGeo, this._voidMat);
-      const halo = new THREE.Mesh(this._haloGeo, this._voidRingMat);
-      // Larger invisible hit sphere so mobile taps feel snappy!
-      const hitMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.32, 8, 8),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      group.add(core, halo, hitMesh);
-      this.root.add(group);
+      const tower = new THREE.Mesh(this._monolithGeo, this._obsidianMat);
+      tower.position.y = 0.36;
+      const crystal = new THREE.Mesh(this._crystalGeo, this._coreTargetMat);
+      crystal.position.y = 0.94;
 
-      const speed = 0.42 + Math.min(0.55, (45 - this.timeLeft) * 0.012) + Math.random() * 0.16;
-      this.targets.push({
-        kind: "void_orb",
-        group,
-        hitMesh,
-        halo,
-        speed,
-        points: 100,
-        life: 0,
-        maxLife: 12.0,
-      });
-    } else {
-      // Relic Hunter: Spawn Golden Royal Relic or Emerald Rune hovering around pillars/platform
-      const isGold = Math.random() < 0.38;
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 0.75 + Math.random() * 1.35;
-      const y = 0.65 + Math.random() * 1.75;
-      group.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      const shield = new THREE.Mesh(this._shieldGeo, this._goldMat);
+      shield.position.set(0, 0.56, 0.26);
 
-      const relic = new THREE.Mesh(this._relicGeo, isGold ? this._goldRelicMat : this._emeraldRelicMat);
-      const ring = new THREE.Mesh(this._ringGeo, isGold ? this._emeraldRelicMat : this._goldRelicMat);
-      const hitMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.33, 8, 8),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      group.add(relic, ring, hitMesh);
-      this.root.add(group);
+      g.add(tower, crystal, shield);
+      this.root.add(g);
 
-      this.targets.push({
-        kind: isGold ? "gold_relic" : "emerald_rune",
-        group,
-        hitMesh,
-        halo: ring,
-        baseY: y,
-        points: isGold ? 250 : 100,
-        life: 0,
-        maxLife: isGold ? 2.8 : 4.0,
+      this.structures.push({
+        group: g,
+        crystal,
+        shield,
+        hp: 1 + Math.floor(waveNum / 2),
+        orbitSpeed: (i % 2 === 0 ? 1 : -1) * (0.18 + waveNum * 0.06),
+        angle: ang,
+        radius: rad,
+        hitFlash: 0,
       });
     }
   }
 
-  tryCenterAimHit() {
-    if (!this.active || this.gameOver) return false;
-    return this._tryHitAtNDC(0, 0);
+  fireCenterStrike() {
+    if (!this.active || this.gameOver) return;
+    if (this.gameMode === "siege") {
+      this._fireMeteorAtScreen(window.innerWidth * 0.5, window.innerHeight * 0.48);
+    } else {
+      this._tapPillarAtScreen(window.innerWidth * 0.5, window.innerHeight * 0.5);
+    }
   }
 
-  _tryHitAtScreen(clientX, clientY) {
+  _fireMeteorAtScreen(clientX, clientY) {
+    if (this.ammoCooldown > 0) return;
+    this.ammoCooldown = 0.24;
+
     const nx = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
     const ny = -(clientY / Math.max(1, window.innerHeight)) * 2 + 1;
-    return this._tryHitAtNDC(nx, ny);
-  }
-
-  _tryHitAtNDC(nx, ny) {
-    if (this.targets.length === 0) return false;
     this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.env.camera);
-    const hitMeshes = this.targets.map((t) => t.hitMesh);
-    const hits = this.raycaster.intersectObjects(hitMeshes, false);
 
-    if (hits.length > 0) {
-      const hitObj = hits[0].object;
-      const idx = this.targets.findIndex((t) => t.hitMesh === hitObj);
-      if (idx !== -1) {
-        this._collectTarget(idx);
-        return true;
-      }
-    } else if (this.gameMode === "hunt") {
-      // Missed click resets combo in Relic Hunter
-      this.combo = 1;
-      this._notify("miss");
-    }
-    return false;
+    // Convert world ray into kingdomRoot local space so physics work at any AR scale & position!
+    this.env.kingdomRoot.updateWorldMatrix(true, false);
+    const invMat = new THREE.Matrix4().copy(this.env.kingdomRoot.matrixWorld).invert();
+    const localRay = this.raycaster.ray.clone().applyMatrix4(invMat);
+
+    const startPos = localRay.origin.clone().addScaledVector(localRay.direction, 0.45);
+    const vel = localRay.direction.clone().normalize().multiplyScalar(8.8);
+    vel.y += 1.45; // slight upward arc for dramatic gravity parabola!
+
+    const mesh = new THREE.Mesh(this._meteorGeo, this._meteorMat);
+    mesh.position.copy(startPos);
+    this.root.add(mesh);
+
+    this.projectiles.push({ mesh, vel, life: 0, maxLife: 2.6 });
+    this.audio.playCannonLaunch();
   }
 
-  _collectTarget(idx) {
-    const t = this.targets[idx];
-    const localPos = t.group.position.clone();
-    this.root.remove(t.group);
-    this.targets.splice(idx, 1);
+  _detonateMeteor(pos) {
+    this.particles.emitDustBurst(pos, 16, 2.2, 0.85);
+    this.particles.emitStoneDebris(pos, 10, 3.2, 2.4);
+    this.audio.playFireworkExplosion("emerald");
 
-    const pts = t.points * this.combo;
-    this.score += pts;
-    this.combo = Math.min(5, this.combo + 1);
-    if (this.score > this.highScore) {
+    let hitAny = false;
+    const blastRadius = 0.92;
+    for (let i = this.structures.length - 1; i >= 0; i--) {
+      const s = this.structures[i];
+      const targetPos = s.group.position.clone().add(new THREE.Vector3(0, 0.72, 0));
+      if (targetPos.distanceTo(pos) <= blastRadius) {
+        hitAny = true;
+        s.hp -= 1;
+        s.hitFlash = 1.0;
+        if (s.hp <= 0) {
+          this.root.remove(s.group);
+          this.structures.splice(i, 1);
+          const pts = 150 * this.combo;
+          this.score += pts;
+          this.combo = Math.min(6, this.combo + 1);
+          this.particles.emitStoneDebris(targetPos, 16, 4.2, 2.8);
+          this.env.triggerCameraShake(0.18);
+          this.audio.playBassDrop(0.65);
+        }
+      }
+    }
+
+    if (!hitAny) {
+      this.combo = 1;
+    } else if (this.score > this.highScore) {
       this.highScore = this.score;
       this._saveHighScore(this.highScore);
     }
 
-    // Visual & Audio feedback
-    const isGold = t.kind === "gold_relic";
-    this.particles.emitDustBurst(localPos, 10, 1.5, isGold ? 0.25 : 0.85);
-    this.audio.playFireworkExplosion(isGold ? "golden" : "emerald");
-
-    // Milestone celebratory firework every 600 points!
-    if (Math.floor((this.score - pts) / 600) < Math.floor(this.score / 600)) {
-      this.fireworks.launch(
-        [localPos.x, 0.3, localPos.z],
-        [localPos.x * 0.7, 3.6, localPos.z * 0.7],
-        isGold ? "golden" : "emerald"
-      );
+    if (this.structures.length === 0) {
+      this.round += 1;
+      this.score += 300;
+      this.timeLeft = Math.min(60, this.timeLeft + 10);
+      this.fireworks.launch([0.9, 0.3, 0.9], [0.9, 3.7, 0.5], "golden");
+      this.fireworks.launch([-0.9, 0.3, 0.9], [-0.9, 3.7, 0.5], "emerald");
+      this._spawnSiegeWave(this.round);
     }
-    this._notify("hit", pts);
+    this._notify("hit");
+  }
+
+  // =========================================================================
+  // GAME 2: ARCANE RUNES (3D Pillar Memory & Rhythm Puzzle)
+  // =========================================================================
+  _startRuneRound(roundNum) {
+    this.round = roundNum;
+    const seqLen = Math.min(8, 2 + roundNum);
+    this.sequence = [];
+    for (let i = 0; i < seqLen; i++) {
+      this.sequence.push(Math.floor(Math.random() * 4));
+    }
+    this.playerStep = 0;
+    this.phase = "watch";
+    this.phaseTimer = 0.6;
+    this.activeBeamIdx = -1;
+    this._notify("round_start");
+  }
+
+  _tapPillarAtScreen(clientX, clientY) {
+    if (this.phase !== "input") return;
+    const nx = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    const ny = -(clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.env.camera);
+
+    const hits = this.raycaster.intersectObjects(this.pillarPads.map((p) => p.hitCyl), false);
+    if (hits.length === 0) return;
+
+    const idx = hits[0].object.userData.pillarIndex;
+    const expected = this.sequence[this.playerStep];
+
+    if (idx === expected) {
+      this.pillarPads[idx].flash = 1.0;
+      this.audio.playRuneNote(idx, false);
+      const pts = 120 * this.combo;
+      this.score += pts;
+      this.combo = Math.min(6, this.combo + 1);
+      if (this.score > this.highScore) {
+        this.highScore = this.score;
+        this._saveHighScore(this.highScore);
+      }
+
+      const pPos = this.pillarPads[idx].group.position.clone().add(new THREE.Vector3(0, 1.8, 0));
+      this.particles.emitDustBurst(pPos, 10, 1.4, 0.9);
+      this.playerStep++;
+
+      if (this.playerStep >= this.sequence.length) {
+        // Round Complete! Launch firework & advance
+        this.phase = "celebrate";
+        this.phaseTimer = 1.3;
+        this.score += 250 * this.round;
+        this.timeLeft = Math.min(65, this.timeLeft + 8);
+        this.fireworks.launch([0, 0.4, 0], [0, 3.8, 0], this.round % 2 === 0 ? "golden" : "emerald");
+      }
+      this._notify("hit");
+    } else {
+      // Wrong pillar! Flash red/error note & replay current round sequence
+      this.pillarPads[idx].flash = 1.0;
+      this.audio.playRuneNote(idx, true);
+      this.combo = 1;
+      this.timeLeft = Math.max(1, this.timeLeft - 4);
+      this.playerStep = 0;
+      this.phase = "watch";
+      this.phaseTimer = 0.8;
+      this.activeBeamIdx = -1;
+      this._notify("wrong");
+    }
   }
 
   _endGame(victory) {
     this.gameOver = true;
-    for (const t of this.targets) {
-      this.root.remove(t.group);
-    }
-    this.targets = [];
+    for (const p of this.projectiles) this.root.remove(p.mesh);
+    this.projectiles = [];
 
     if (victory) {
       this.audio.playOrchestralClimax();
@@ -264,7 +405,7 @@ export class ARGameManager {
       this.fireworks.launch([-1.1, 0.3, 1.0], [-1.0, 3.8, 0.4], "emerald");
       this.fireworks.launch([0.0, 0.3, -1.1], [0.0, 4.2, -0.4], "multistage");
     } else {
-      this.audio.playBassDrop(1.0);
+      this.audio.playBassDrop(0.9);
     }
     this._notify(victory ? "victory" : "defeat");
   }
@@ -275,78 +416,102 @@ export class ARGameManager {
     this.timeLeft = Math.max(0, this.timeLeft - dt);
 
     if (this.timeLeft <= 0) {
-      this._endGame(true);
+      this._endGame(this.score >= 500);
       return;
     }
 
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this._spawnTarget();
-      this.spawnTimer = this.gameMode === "defender"
-        ? Math.max(0.75, 1.65 - (45 - this.timeLeft) * 0.018)
-        : 0.95;
-    }
+    if (this.gameMode === "siege") {
+      this.ammoCooldown = Math.max(0, this.ammoCooldown - dt);
 
-    const coreTarget = new THREE.Vector3(0, 0.92, 0);
-    for (let i = this.targets.length - 1; i >= 0; i--) {
-      const t = this.targets[i];
-      t.life += dt;
-      t.group.rotation.y += dt * 2.2;
-      if (t.halo) {
-        t.halo.rotation.x += dt * 3.1;
-        t.halo.rotation.z += dt * 1.9;
+      // Orbit monolith towers & shields
+      for (const s of this.structures) {
+        s.angle += s.orbitSpeed * dt;
+        s.group.position.set(Math.cos(s.angle) * s.radius, 0.20, Math.sin(s.angle) * s.radius);
+        s.group.lookAt(0, 0.20, 0);
+        s.crystal.rotation.y += dt * 3.0;
+        s.shield.position.x = Math.sin(this.elapsed * 2.2 + s.angle) * 0.22;
       }
 
-      if (t.kind === "void_orb") {
-        const dir = coreTarget.clone().sub(t.group.position);
-        const dist = dir.length();
-        if (dist < 0.36) {
-          // Struck the Emerald Core!
-          this.root.remove(t.group);
-          this.targets.splice(i, 1);
-          this.lives = Math.max(0, this.lives - 1);
-          this.combo = 1;
-          this.env.triggerCameraShake(0.28);
-          this.audio.playBassDrop(0.85);
-          this.particles.emitDustBurst(coreTarget, 16, 2.2, 0.8);
-          if (this.lives <= 0) {
-            this._endGame(false);
-            return;
+      // Advance plasma meteor projectiles
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const pr = this.projectiles[i];
+        pr.life += dt;
+        pr.vel.y -= 5.8 * dt;
+        pr.mesh.position.addScaledVector(pr.vel, dt);
+        pr.mesh.rotation.x += dt * 8.0;
+        pr.mesh.rotation.y += dt * 6.0;
+
+        let detonated = false;
+        // Check direct impact with any structure
+        for (const s of this.structures) {
+          const cPos = s.group.position.clone().add(new THREE.Vector3(0, 0.65, 0));
+          if (pr.mesh.position.distanceTo(cPos) < 0.56) {
+            this._detonateMeteor(pr.mesh.position.clone());
+            detonated = true;
+            break;
           }
-          this._notify("damage");
-          continue;
         }
-        dir.normalize();
-        t.group.position.addScaledVector(dir, t.speed * dt);
-      } else {
-        // Relic Hunt hover & expire pulse
-        t.group.position.y = t.baseY + Math.sin(this.elapsed * 3.2 + i) * 0.1;
-        const remain = 1.0 - t.life / t.maxLife;
-        if (remain <= 0) {
-          this.root.remove(t.group);
-          this.targets.splice(i, 1);
-          continue;
+
+        // Or floor impact at y <= 0.16
+        if (!detonated && pr.mesh.position.y <= 0.16) {
+          this._detonateMeteor(pr.mesh.position.clone());
+          detonated = true;
         }
-        const sc = remain < 0.25 ? remain / 0.25 : 1.0;
-        t.group.scale.setScalar(Math.max(0.01, sc));
+
+        if (detonated || pr.life >= pr.maxLife) {
+          this.root.remove(pr.mesh);
+          this.projectiles.splice(i, 1);
+        }
+      }
+    } else {
+      // Arcane Runes sequence playback & beam fade
+      for (const pad of this.pillarPads) {
+        pad.flash = Math.max(0, pad.flash - dt * 2.1);
+        pad.beam.material.opacity = pad.flash * 0.65;
+        pad.ring.material.opacity = 0.22 + pad.flash * 0.72;
+      }
+
+      if (this.phase === "watch") {
+        this.phaseTimer -= dt;
+        if (this.phaseTimer <= 0) {
+          this.activeBeamIdx++;
+          if (this.activeBeamIdx < this.sequence.length) {
+            const pillarIdx = this.sequence[this.activeBeamIdx];
+            this.pillarPads[pillarIdx].flash = 1.0;
+            this.audio.playRuneNote(pillarIdx, false);
+            this.phaseTimer = Math.max(0.45, 0.85 - this.round * 0.05);
+          } else {
+            this.phase = "input";
+            this.playerStep = 0;
+            this._notify("your_turn");
+          }
+        }
+      } else if (this.phase === "celebrate") {
+        this.phaseTimer -= dt;
+        if (this.phaseTimer <= 0) {
+          this._startRuneRound(this.round + 1);
+        }
       }
     }
 
     this._notify("tick");
   }
 
-  _notify(event, lastPts = 0) {
+  _notify(event) {
     this.onGameUpdate?.({
       active: this.active,
       mode: this.gameMode,
       score: this.score,
       combo: this.combo,
-      lives: this.lives,
+      round: this.round,
+      phase: this.phase,
+      step: this.playerStep,
+      seqLen: this.sequence.length,
+      structuresLeft: this.structures.length,
       timeLeft: this.timeLeft,
       highScore: this.highScore,
       gameOver: this.gameOver,
       event,
-      lastPts,
     });
   }
 }

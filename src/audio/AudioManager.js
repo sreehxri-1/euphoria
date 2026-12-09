@@ -357,4 +357,49 @@ export class AudioManager {
       osc.stop(now + 5.6);
     }
   }
+
+  // Musical harmonic chime for Arcane Runes pillar puzzle (D4, F#4, A4, D5)
+  playRuneNote(pillarIndex = 0, isError = false) {
+    if (!this.ctx || !this.unlocked) return;
+    const now = this.ctx.currentTime;
+    const notes = [293.66, 369.99, 440.0, 587.33];
+    const freq = isError ? 110.0 : notes[pillarIndex % notes.length];
+
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    osc.type = isError ? "sawtooth" : "triangle";
+    osc2.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(isError ? 103.8 : freq * 2.0, now);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isError ? 0.35 : 0.42, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isError ? 0.45 : 0.65));
+
+    osc.connect(g);
+    osc2.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.7);
+    osc2.stop(now + 0.7);
+  }
+
+  // Plasma cannon launch for Siegebreaker game
+  playCannonLaunch() {
+    if (!this.ctx || !this.unlocked) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.28);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.45, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
 }

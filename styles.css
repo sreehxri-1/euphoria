@@ -275,9 +275,9 @@ html, body {
   font-weight: 800;
 }
 
-.game-lives {
-  color: #ff7898;
-  font-weight: 700;
+.game-info {
+  color: #b7efe0;
+  font-size: 12px;
 }
 
 .game-best {
@@ -324,9 +324,10 @@ html, body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 14px;
+  padding: 12px;
   opacity: 0;
   visibility: hidden;
+  pointer-events: none;
   transition: opacity 0.35s ease;
 }
 
@@ -335,12 +336,20 @@ html, body {
   visibility: visible;
 }
 
+.hud-top-stack,
+.hud-bottom-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
 .hud-top, .hud-bottom {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .scene-pill {

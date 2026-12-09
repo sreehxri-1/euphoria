@@ -8,8 +8,8 @@ function formatTime(sec) {
 }
 
 /**
- * Coordinates Opening Screen, Loading Screen, AR Placement Controls,
- * Cinematic Timeline HUD, Audio Controls, and AR Games HUD.
+ * Coordinates Opening Screen, Loading Screen, Docked AR Controls,
+ * Cinematic Timeline HUD, Audio Controls, and the Two Distinct AR Games.
  */
 export class UIController {
   constructor({ timeline, audio, arManager, gameManager, env }) {
@@ -28,8 +28,8 @@ export class UIController {
       btnExpAR: document.getElementById("btn-exp-ar"),
       btnWatch3D: document.getElementById("btn-watch-3d"),
       btnReplayOpen: document.getElementById("btn-replay-open"),
-      btnOpenGameDefender: document.getElementById("btn-open-game-defender"),
-      btnOpenGameHunt: document.getElementById("btn-open-game-hunt"),
+      btnOpenGameSiege: document.getElementById("btn-open-game-siege"),
+      btnOpenGameRunes: document.getElementById("btn-open-game-runes"),
       hud: document.getElementById("hud-overlay"),
       sceneBadge: document.getElementById("scene-badge"),
       btnPlayPause: document.getElementById("btn-play-pause"),
@@ -41,8 +41,8 @@ export class UIController {
       volSlider: document.getElementById("volume-slider"),
       qualitySelect: document.getElementById("quality-select"),
       btnEnterARHud: document.getElementById("btn-enter-ar-hud"),
-      btnGameDefenderHud: document.getElementById("btn-game-defender-hud"),
-      btnGameHuntHud: document.getElementById("btn-game-hunt-hud"),
+      btnGameSiegeHud: document.getElementById("btn-game-siege-hud"),
+      btnGameRunesHud: document.getElementById("btn-game-runes-hud"),
       btnGameExitHud: document.getElementById("btn-game-exit-hud"),
       arBar: document.getElementById("ar-controls-bar"),
       arHint: document.getElementById("ar-hint-text"),
@@ -53,12 +53,11 @@ export class UIController {
       quickLookLink: document.getElementById("ios-quicklook-link"),
       sceneViewerLink: document.getElementById("android-sceneviewer-link"),
       arErrorToast: document.getElementById("ar-error-toast"),
-      // AR Game HUD
       gameBar: document.getElementById("game-hud-bar"),
       gameTitle: document.getElementById("game-hud-title"),
       gameScore: document.getElementById("game-score"),
       gameCombo: document.getElementById("game-combo"),
-      gameLives: document.getElementById("game-lives"),
+      gameInfo: document.getElementById("game-info"),
       gameTimer: document.getElementById("game-timer"),
       gameHighScore: document.getElementById("game-highscore"),
       btnGameStrike: document.getElementById("btn-game-strike"),
@@ -112,14 +111,13 @@ export class UIController {
       this.audio.unlock();
       this.el.introOverlay.classList.add("hidden");
       this.el.hud.classList.add("visible");
-      // Wait for user surface placement before running the 68s awakening!
       this.timeline.seek(0);
       this.timeline.pause();
       this.syncPlayButton();
       try {
         const mode = await this.arManager.enterAR();
         if (mode === "simulated-ar") {
-          this.showToast("No camera detected — Surface AR Studio ready! Click the grid to place.");
+          this.showToast("Surface AR Studio active — click the green grid to place the Kingdom.");
         }
       } catch (err) {
         this.showToast("Could not enter AR (" + err.message + ").");
@@ -129,32 +127,30 @@ export class UIController {
     this.el.btnExpAR?.addEventListener("click", launchAR);
     this.el.btnEnterARHud?.addEventListener("click", launchAR);
 
-    const startGame = async (mode, preferAR = false) => {
+    const startGame = async (mode) => {
       this.audio.unlock();
       this.el.introOverlay.classList.add("hidden");
       this.el.hud.classList.add("visible");
       await this.env.lazyLoadRemainingAssets();
-      // Set stage to full awakened Kingdom
       this.timeline.seek(44.5);
       this.timeline.pause();
       this.syncPlayButton();
-      if (preferAR && this.arManager.mode === "3d") {
-        await this.arManager.enterAR();
-        if (!this.arManager.placed) this.arManager.placeAtReticle();
+      if (this.arManager.mode !== "3d" && !this.arManager.placed) {
+        this.arManager.placeAtReticle();
       }
       this.gameManager.startGame(mode);
     };
 
-    this.el.btnOpenGameDefender?.addEventListener("click", () => startGame("defender", false));
-    this.el.btnOpenGameHunt?.addEventListener("click", () => startGame("hunt", false));
-    this.el.btnGameDefenderHud?.addEventListener("click", () => startGame("defender", false));
-    this.el.btnGameHuntHud?.addEventListener("click", () => startGame("hunt", false));
+    this.el.btnOpenGameSiege?.addEventListener("click", () => startGame("siege"));
+    this.el.btnOpenGameRunes?.addEventListener("click", () => startGame("runes"));
+    this.el.btnGameSiegeHud?.addEventListener("click", () => startGame("siege"));
+    this.el.btnGameRunesHud?.addEventListener("click", () => startGame("runes"));
     this.el.btnGameExitHud?.addEventListener("click", () => {
       this.gameManager.stopGame();
       this.timeline.replay();
       this.syncPlayButton();
     });
-    this.el.btnGameStrike?.addEventListener("click", () => this.gameManager.tryCenterAimHit());
+    this.el.btnGameStrike?.addEventListener("click", () => this.gameManager.fireCenterStrike());
     this.el.btnGameAgain?.addEventListener("click", () => {
       this.el.gameModal.classList.remove("open");
       this.gameManager.startGame(this.gameManager.gameMode);
@@ -238,18 +234,18 @@ export class UIController {
     if (this.el.arHint) {
       if (state.mode === "webxr") {
         this.el.arHint.textContent = state.placed
-          ? "Anchored on real surface • Pinch/Slide to scale"
+          ? "Anchored on surface • Pinch/Slide to scale"
           : state.hasHit
-          ? "Surface locked! Tap 'Place Kingdom' or tap floor"
-          : "Move phone slowly to detect floor or table…";
+          ? "Floor locked! Tap 'Place Kingdom' or tap floor"
+          : "Radar scanning floor… tap 'Place Kingdom' anytime";
       } else if (state.mode === "camera-ar") {
         this.el.arHint.textContent = state.placed
-          ? "Camera AR Active • Drag to rotate • Tap Reposition to move"
-          : "Tap any surface on camera to place Kingdom";
+          ? "Camera AR Active • Drag to rotate"
+          : "Aim radar at floor/table and tap 'Place Kingdom'";
       } else if (state.mode === "simulated-ar") {
         this.el.arHint.textContent = state.placed
-          ? "Surface AR Studio • Orbit, Scale, or Play AR Games"
-          : "Click anywhere on the green grid to place Kingdom";
+          ? "Surface AR Ready • Orbit or Scale"
+          : "Click green surface grid or 'Place Kingdom'";
       }
     }
 
@@ -267,26 +263,38 @@ export class UIController {
     if (!this.el.gameBar) return;
     this.el.gameBar.style.display = state.active ? "flex" : "none";
     if (this.el.btnGameExitHud) this.el.btnGameExitHud.style.display = state.active ? "inline-flex" : "none";
-    if (this.el.btnGameDefenderHud) this.el.btnGameDefenderHud.classList.toggle("active", state.active && state.mode === "defender");
-    if (this.el.btnGameHuntHud) this.el.btnGameHuntHud.classList.toggle("active", state.active && state.mode === "hunt");
+    if (this.el.btnGameSiegeHud) this.el.btnGameSiegeHud.classList.toggle("active", state.active && state.mode === "siege");
+    if (this.el.btnGameRunesHud) this.el.btnGameRunesHud.classList.toggle("active", state.active && state.mode === "runes");
 
     if (state.active) {
       if (this.el.sceneBadge) {
-        this.el.sceneBadge.textContent = state.mode === "defender" ? "AR GAME • RUNE DEFENDER" : "AR GAME • RELIC HUNTER";
+        this.el.sceneBadge.textContent = state.mode === "siege" ? "AR GAME • SIEGEBREAKER" : "AR GAME • ARCANE RUNES";
       }
-      if (this.el.gameTitle) this.el.gameTitle.textContent = state.mode === "defender" ? "RUNE DEFENDER" : "RELIC HUNTER";
+      if (this.el.gameTitle) this.el.gameTitle.textContent = state.mode === "siege" ? "SIEGEBREAKER" : "ARCANE RUNES";
       if (this.el.gameScore) this.el.gameScore.textContent = `Score: ${state.score}`;
       if (this.el.gameCombo) this.el.gameCombo.textContent = `x${state.combo}`;
-      if (this.el.gameLives) {
-        this.el.gameLives.style.display = state.mode === "defender" ? "inline-block" : "none";
-        this.el.gameLives.textContent = `Shields: ${"◆".repeat(state.lives)}${"◇".repeat(3 - state.lives)}`;
-      }
       if (this.el.gameTimer) this.el.gameTimer.textContent = `${Math.ceil(state.timeLeft)}s`;
       if (this.el.gameHighScore) this.el.gameHighScore.textContent = `Best: ${state.highScore}`;
 
+      if (this.el.gameInfo) {
+        if (state.mode === "siege") {
+          this.el.gameInfo.textContent = `Wave ${state.round} • Tap targets to fire Plasma Meteors!`;
+        } else {
+          this.el.gameInfo.textContent =
+            state.phase === "watch"
+              ? `Round ${state.round}: Watch Pillar Beams…`
+              : state.phase === "input"
+              ? `Round ${state.round}: Tap Pillars (${state.step}/${state.seqLen})`
+              : `Round ${state.round} Cleared!`;
+        }
+      }
+      if (this.el.btnGameStrike) {
+        this.el.btnGameStrike.style.display = state.mode === "siege" ? "inline-flex" : "none";
+      }
+
       if (state.gameOver && this.el.gameModal) {
-        this.el.gameResultTitle.textContent = state.event === "victory" ? "LATVERIA DEFENDED!" : "CORE BREACHED!";
-        this.el.gameResultStats.textContent = `Final Score: ${state.score}  •  High Score: ${state.highScore}`;
+        this.el.gameResultTitle.textContent = state.event === "victory" ? "LATVERIA CONQUERED!" : "TIME EXPIRED!";
+        this.el.gameResultStats.textContent = `Final Score: ${state.score}  •  Best: ${state.highScore}`;
         this.el.gameModal.classList.add("open");
       }
     } else if (this.el.gameModal) {
