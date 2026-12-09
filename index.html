@@ -2,193 +2,127 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Euphoria 2k26 — Way to Latveria | RCSS CS Dept AR Monument</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EUPHORIA — WAY TO LATVERIA | Awakening of an Ancient Kingdom</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.min.js",
+        "three/addons/": "./vendor/three/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-  <div id="viewport-wrap">
-    <video id="camera-video" autoplay playsinline muted></video>
-    <canvas id="webgl-canvas"></canvas>
+  <!-- Camera AR fallback video layer -->
+  <video id="ar-camera-feed" autoplay playsinline muted></video>
 
-    <!-- Native AR Mode (<model-viewer> activates automatically when online/HTTPS on mobile) -->
-    <model-viewer
-      id="ar-model-viewer"
-      src="euphoria-2k26-latveria.glb"
-      ios-src="euphoria-2k26-latveria.usdz"
-      alt="Euphoria 2k26 Way to Latveria 3D AR Monument - Computer Science Department, Rajagiri College of Social Sciences"
-      ar
-      ar-modes="webxr scene-viewer quick-look"
-      ar-placement="floor"
-      ar-scale="auto"
-      camera-controls
-      autoplay
-      auto-rotate
-      shadow-intensity="1.4"
-      exposure="1.15"
-      environment-image="neutral">
-    </model-viewer>
-  </div>
+  <!-- Main Three.js WebGL / WebXR Canvas -->
+  <canvas id="experience-canvas"></canvas>
 
-  <header class="hud-top">
-    <div class="brand-card">
-      <div class="brand-kicker">Rajagiri College of Social Sciences • Computer Science Department</div>
-      <div class="brand-title">EUPHORIA 2K26</div>
-      <div class="brand-tagline">WAY TO LATVERIA</div>
-      <div class="brand-dept">
-        AR-Ready 3D Portal Monument with Earth-Burst Emergence &amp; 12s Showcase Loop.<br />
-        Grounded at <code>y = 0</code> for real-world floor &amp; tabletop surface placement.
+  <!-- Loading Screen with Live Progress Percentage -->
+  <div id="loading-screen">
+    <div class="loading-box">
+      <div class="loading-kicker">EUPHORIA • RCSS COMPUTER SCIENCE</div>
+      <h1 class="loading-title">WAY TO LATVERIA</h1>
+      <div class="loading-bar-track">
+        <div id="loading-bar-fill"></div>
       </div>
-    </div>
-
-    <div class="top-actions">
-      <button id="btn-replay-burst" class="btn btn-primary">Replay Earth Burst</button>
-      <button id="btn-launch-ar" class="btn">Place on Real Surface (AR)</button>
-      <button id="btn-cam-ar" class="btn">Live Camera Preview</button>
-      <a href="euphoria-2k26-latveria.glb" download class="btn btn-gold">Download .GLB</a>
-      <a href="euphoria-2k26-latveria.usdz" download class="btn btn-gold">Download .USDZ</a>
-    </div>
-  </header>
-
-  <footer class="hud-bottom">
-    <div class="control-bar">
-      <button id="btn-play" class="pill active">Pause</button>
-      <button id="btn-loop-mode" class="pill">Full Re-Burst Loop</button>
-      <button id="btn-orbit" class="pill active">Auto-Orbit</button>
-      <button class="pill" data-speed="0.5">0.5x</button>
-      <button class="pill active" data-speed="1">1x</button>
-      <button class="pill" data-speed="2">2x</button>
-      <span style="opacity:0.35">|</span>
-      <button class="pill" data-cam="front">Front</button>
-      <button class="pill" data-cam="hero">3/4 Hero</button>
-      <button class="pill" data-cam="plaque">Dept Plaque</button>
-      <button class="pill" data-cam="top">Top</button>
-    </div>
-
-    <div id="status-chip" class="status-chip">Loading Euphoria 2k26 AR Monument…</div>
-  </footer>
-
-  <div id="ar-modal">
-    <div class="modal-card">
-      <h2>Deploy AR on Real Surfaces</h2>
-      <p>
-        This monument includes both <strong>GLB</strong> (Android Scene Viewer &amp; WebXR) and
-        <strong>USDZ</strong> (Apple iOS AR Quick Look) with the Earth-Burst emergence intro and grounded real-surface contact shadow.
-      </p>
-      <ul>
-        <li><strong>Android / iOS Mobile Browser:</strong> Serve this folder over HTTPS (e.g. GitHub Pages, Netlify, or <code>npx serve</code> + tunnel) and tap <em>Place on Real Surface (AR)</em>.</li>
-        <li><strong>Direct File AR:</strong> AirDrop or share <code>euphoria-2k26-latveria.usdz</code> to an iPhone/iPad (opens straight into AR Quick Look on any floor/table), or open <code>euphoria-2k26-latveria.glb</code> on Android.</li>
-        <li><strong>Desktop Preview:</strong> Drag to orbit, scroll to zoom, or click <em>Live Camera Preview</em> to test AR overlay on your webcam!</li>
-      </ul>
-      <div style="display:flex; justify-content:flex-end; gap:10px;">
-        <button id="btn-close-modal" class="btn btn-primary">Got it</button>
+      <div class="loading-meta">
+        <span id="loading-label">Preparing Ancient Assets…</span>
+        <span id="loading-pct">0%</span>
       </div>
     </div>
   </div>
 
-  <script type="module">
-    import { GlbViewer } from "./glb_viewer.js";
+  <!-- WebXR DOM Overlay & HUD Container -->
+  <div id="ar-dom-overlay">
+    <!-- Premium Opening Interface -->
+    <section id="opening-overlay">
+      <div class="opening-card">
+        <div class="opening-kicker">COMPUTER SCIENCE DEPARTMENT • RAJAGIRI COLLEGE OF SOCIAL SCIENCES</div>
+        <div class="opening-sub">EUPHORIA PRESENTS</div>
+        <h1 class="opening-title">WAY TO LATVERIA</h1>
+        <p class="opening-desc">
+          The Awakening of an Ancient Kingdom — a 68-second cinematic 3D &amp; Augmented Reality experience
+          with subterranean destruction, ancient mechanisms, dynamic extruded typography, fireworks, and spatial audio.
+        </p>
 
-    const canvas = document.getElementById("webgl-canvas");
-    const statusChip = document.getElementById("status-chip");
-    const mv = document.getElementById("ar-model-viewer");
-    const video = document.getElementById("camera-video");
-    const modal = document.getElementById("ar-modal");
+        <div class="opening-actions">
+          <button id="btn-exp-ar" class="cta-btn cta-ar">EXPERIENCE IN AR</button>
+          <button id="btn-watch-3d" class="cta-btn cta-3d">WATCH IN 3D</button>
+          <button id="btn-replay-open" class="cta-btn cta-replay">REPLAY EXPERIENCE</button>
+        </div>
 
-    const viewer = new GlbViewer(canvas, (doc) => {
-      const prims = doc.meshes.reduce((acc, m) => acc + m.primitives.length, 0);
-      statusChip.textContent = `WebGL2 Studio • ${doc.nodes.length} nodes • ${prims} primitives • Earth-Burst + 12s Loop`;
-    });
-    viewer.load("euphoria-2k26-latveria.glb").catch((err) => {
-      statusChip.textContent = "Error loading GLB: " + err.message;
-    });
+        <a
+          rel="ar"
+          href="./assets/models/way-to-latveria-ar.usdz"
+          class="quicklook-pill"
+          title="Apple iOS AR Quick Look">
+          <img alt="" style="display:none" />
+          Open Native iOS AR Quick Look (.USDZ)
+        </a>
+      </div>
+    </section>
 
-    const btnReplay = document.getElementById("btn-replay-burst");
-    btnReplay.addEventListener("click", () => {
-      viewer.replayBurst();
-      btnPlay.textContent = "Pause";
-      btnPlay.classList.add("active");
-    });
+    <!-- Live Playback & AR Controls HUD -->
+    <div id="hud-overlay">
+      <header class="hud-top">
+        <div class="scene-pill">
+          <span class="dot"></span>
+          <span id="scene-badge">SCENE 01 – THE SIGNAL</span>
+        </div>
 
-    const btnLoopMode = document.getElementById("btn-loop-mode");
-    btnLoopMode.addEventListener("click", () => {
-      const isFull = viewer.loopMode === "full";
-      viewer.loopMode = isFull ? "showcase" : "full";
-      btnLoopMode.classList.toggle("active", !isFull);
-    });
+        <div class="hud-right-tools">
+          <button id="btn-enter-ar-hud" class="hud-btn hud-btn-emerald">EXPERIENCE IN AR</button>
+          <a id="ios-quicklook-link" rel="ar" href="./assets/models/way-to-latveria-ar.usdz" class="hud-btn hud-btn-gold" style="display:none">
+            <img alt="" style="display:none" />
+            iOS Quick Look
+          </a>
+          <select id="quality-select" class="hud-select" title="Render Quality">
+            <option value="high">Quality: High</option>
+            <option value="balanced">Quality: Balanced</option>
+            <option value="mobile">Quality: Mobile</option>
+          </select>
+        </div>
+      </header>
 
-    // Optional enhancement: load <model-viewer> from Google CDN when online for native Scene Viewer / Quick Look
-    const mvScript = document.createElement("script");
-    mvScript.type = "module";
-    mvScript.src = "https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js";
-    mvScript.onload = () => {
-      // Keep WebGL2 Studio visible on desktop, or activate native AR button
-      window.__mvReady = true;
-    };
-    mvScript.onerror = () => {
-      window.__mvReady = false;
-    };
-    document.head.appendChild(mvScript);
+      <!-- AR Surface Placement Bar -->
+      <div id="ar-controls-bar" class="ar-bar" style="display:none">
+        <span id="ar-hint-text" class="ar-hint">Scan horizontal surface…</span>
+        <button id="btn-ar-place" class="hud-btn hud-btn-emerald">Place Kingdom</button>
+        <button id="btn-ar-reposition" class="hud-btn">Reposition</button>
+        <label class="scale-wrap">
+          Scale
+          <input id="ar-scale-slider" type="range" min="0.18" max="1.6" step="0.02" value="0.42" />
+        </label>
+        <button id="btn-ar-exit" class="hud-btn hud-btn-danger">Exit AR</button>
+      </div>
 
-    const btnPlay = document.getElementById("btn-play");
-    btnPlay.addEventListener("click", () => {
-      viewer.playing = !viewer.playing;
-      btnPlay.textContent = viewer.playing ? "Pause" : "Play";
-      btnPlay.classList.toggle("active", viewer.playing);
-    });
+      <!-- Bottom Timeline & Audio Bar -->
+      <footer class="hud-bottom">
+        <div class="transport-bar">
+          <button id="btn-play-pause" class="hud-btn active">Pause</button>
+          <button id="btn-replay-hud" class="hud-btn">Replay</button>
+          <input id="timeline-scrubber" type="range" min="0" max="68" step="0.1" value="0" />
+          <span id="time-readout">0:00 / 1:08</span>
+        </div>
 
-    const btnOrbit = document.getElementById("btn-orbit");
-    btnOrbit.addEventListener("click", () => {
-      viewer.autoOrbit = !viewer.autoOrbit;
-      btnOrbit.classList.toggle("active", viewer.autoOrbit);
-    });
+        <div class="audio-bar">
+          <button id="btn-sound-toggle" class="hud-btn active">SFX: ON</button>
+          <button id="btn-music-toggle" class="hud-btn active">Music: ON</button>
+          <label class="vol-wrap">
+            Vol
+            <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="0.8" />
+          </label>
+        </div>
+      </footer>
+    </div>
 
-    document.querySelectorAll("[data-speed]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-speed]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        viewer.speed = parseFloat(btn.dataset.speed);
-      });
-    });
+    <div id="ar-error-toast"></div>
+  </div>
 
-    document.querySelectorAll("[data-cam]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        btnOrbit.classList.remove("active");
-        viewer.setCameraPreset(btn.dataset.cam);
-      });
-    });
-
-    let camStream = null;
-    const btnCamAr = document.getElementById("btn-cam-ar");
-    btnCamAr.addEventListener("click", async () => {
-      if (camStream) {
-        camStream.getTracks().forEach((t) => t.stop());
-        camStream = null;
-        video.style.display = "none";
-        btnCamAr.textContent = "Live Camera Preview";
-        return;
-      }
-      try {
-        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-        video.srcObject = camStream;
-        video.style.display = "block";
-        btnCamAr.textContent = "Exit Camera AR";
-      } catch (e) {
-        modal.classList.add("open");
-      }
-    });
-
-    document.getElementById("btn-launch-ar").addEventListener("click", () => {
-      if (window.__mvReady && mv && mv.canActivateAR) {
-        mv.style.display = "block";
-        mv.activateAR();
-      } else {
-        modal.classList.add("open");
-      }
-    });
-    document.getElementById("btn-close-modal").addEventListener("click", () => {
-      modal.classList.remove("open");
-    });
-  </script>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
