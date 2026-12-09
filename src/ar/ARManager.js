@@ -2,10 +2,14 @@ import * as THREE from "three";
 import { EXPERIENCE_CONFIG } from "../config/experienceConfig.js";
 
 /**
- * Locked Cross-Device AR Placement & Surface Scanner (PC & Mobile).
- * - Once placed, the Kingdom is STRICTLY LOCKED at its real-world position.
- * - Position can only be changed when the user explicitly clicks "Reset Position".
- * - Dispatches touch/XR select events to active AR Games cleanly without moving the model.
+ * Professional Cross-Device AR Placement & Tracking Engine (PC & Mobile).
+ *
+ * Accuracy & Locking:
+ *  - WebXR (Android Chrome): Creates real XRAnchor INSIDE active XRFrame callback + multi-frame
+ *    smoothed horizontal surface hit-testing + strict Y-up horizon alignment.
+ *  - Camera AR (iOS Safari / PC Webcam): Exact W3C DeviceOrientation quaternion + screen-angle
+ *    compensation + 48x36 video optical-flow stabilization so panning keeps the model locked!
+ *  - Strict Lock: Placed position/orientation NEVER change when moving the camera. Only "Reset Position" unlocks.
  */
 export class ARManager {
   constructor({ env, capabilities, videoEl, overlayEl, onStateChange, onFirstPlace, onPlacedSelect }) {
@@ -24,6 +28,7 @@ export class ARManager {
     this.xrRefSpace = null;
     this.xrAnchor = null;
     this.pendingAnchorHit = null;
+    this.anchorRequested = false;
 
     this.placed = false;
     this.repositioning = false;
@@ -37,24 +42,42 @@ export class ARManager {
     this.lastHitMatrix = new THREE.Matrix4();
     this.smoothedHitPos = new THREE.Vector3(0, -0.92, -2.5);
     this.targetHitPos = new THREE.Vector3(0, -0.92, -2.5);
+    this.hitFilterReady = false;
     this.raycaster = new THREE.Raycaster();
     this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.92);
     this.simFloorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.0);
 
+    // W3C DeviceOrientation camera quaternion state
     this.gyroActive = false;
-    this.gyroBaseAlpha = null;
-    this.gyroEuler = new THREE.Euler(0, 0, 0, "YXZ");
+    this.gyroBaseYaw = null;
+    this.targetCamQuat = new THREE.Quaternion();
+    this.smoothedCamQuat = new THREE.Quaternion();
+    this._qZ = new THREE.Vector3(0, 0, 1);
+    this._q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90 deg X
+    this._q0 = new THREE.Quaternion();
+    this._euler = new THREE.Euler();
+
+    // Lightweight 48x36 Video Optical Flow Stabilization for Camera AR without Gyro
+    this.flowW = 48;
+    this.flowH = 36;
+    this.flowCanvas = document.createElement("canvas");
+    this.flowCanvas.width = this.flowW;
+    this.flowCanvas.height = this.flowH;
+    this.flowCtx = this.flowCanvas.getContext("2d", { willReadFrequently: true });
+    this.prevLuma = null;
+    this.flowYaw = 0;
+    this.flowPitch = -0.22;
 
     this._savedCamPos = null;
     this._savedCamQuat = null;
     this._pinchStartDist = 0;
     this._pinchStartScale = this.arScale;
 
-    this._createExtremeScannerReticle();
+    this._createScannerReticle();
     this._bindInteractions();
   }
 
-  _createExtremeScannerReticle() {
+  _createScannerReticle() {
     this.reticle = new THREE.Group();
     this.reticle.matrixAutoUpdate = false;
     this.reticle.visible = false;
@@ -170,7 +193,6 @@ export class ARManager {
       }
     });
 
-    // Two-finger pinch zoom only (never moves position!)
     canvas.addEventListener(
       "touchstart",
       (e) => {
@@ -199,17 +221,68 @@ export class ARManager {
       { passive: true }
     );
 
+    // Exact W3C DeviceOrientation -> Three.js Camera Quaternion
     this._onDeviceOrientation = (ev) => {
-      if (this.mode !== "camera-ar") return;
-      if (ev.alpha === null || ev.beta === null) return;
+      if (this.mode !== "camera-ar" || ev.alpha === null || ev.beta === null || ev.gamma === null) return;
       this.gyroActive = true;
-      if (this.gyroBaseAlpha === null) this.gyroBaseAlpha = ev.alpha;
+      if (this.gyroBaseYaw === null) this.gyroBaseYaw = ev.alpha;
 
-      const yaw = THREE.MathUtils.degToRad(ev.alpha - this.gyroBaseAlpha);
-      const pitch = THREE.MathUtils.degToRad(Math.max(15, Math.min(88, ev.beta)) - 90);
-      this.gyroEuler.set(pitch, yaw * 0.75, 0, "YXZ");
-      this.env.camera.quaternion.setFromEuler(this.gyroEuler);
+      const alpha = THREE.MathUtils.degToRad(ev.alpha - this.gyroBaseYaw);
+      const beta = THREE.MathUtils.degToRad(ev.beta);
+      const gamma = THREE.MathUtils.degToRad(ev.gamma);
+      const orientAngle = window.screen?.orientation?.angle ?? (window.orientation || 0);
+      const orient = THREE.MathUtils.degToRad(orientAngle);
+
+      this._euler.set(beta, alpha, -gamma, "YXZ");
+      this.targetCamQuat.setFromEuler(this._euler);
+      this.targetCamQuat.multiply(this._q1);
+      this._q0.setFromAxisAngle(this._qZ, -orient);
+      this.targetCamQuat.multiply(this._q0);
     };
+  }
+
+  _updateOpticalFlow(dt) {
+    if (this.mode !== "camera-ar" || this.gyroActive || !this.placed || this.repositioning) return;
+    if (this.videoEl.readyState < 2) return;
+
+    const w = this.flowW;
+    const h = this.flowH;
+    this.flowCtx.drawImage(this.videoEl, 0, 0, w, h);
+    const data = this.flowCtx.getImageData(0, 0, w, h).data;
+    const luma = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const idx = i * 4;
+      luma[i] = (data[idx] * 77 + data[idx + 1] * 150 + data[idx + 2] * 29) >> 8;
+    }
+
+    if (this.prevLuma) {
+      // Search shift (-3..+3 px) on central 32x24 patch
+      let bestDx = 0, bestDy = 0, bestErr = Infinity;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          let err = 0;
+          for (let y = 6; y < h - 6; y += 2) {
+            const row = y * w;
+            const prevRow = (y - dy) * w;
+            for (let x = 8; x < w - 8; x += 2) {
+              err += Math.abs(luma[row + x] - this.prevLuma[prevRow + (x - dx)]);
+            }
+          }
+          if (err < bestErr) {
+            bestErr = err;
+            bestDx = dx;
+            bestDy = dy;
+          }
+        }
+      }
+      // Counter-rotate camera smoothly matching physical camera pan
+      const fovRad = THREE.MathUtils.degToRad(this.env.camera.fov);
+      this.flowYaw += (bestDx / w) * fovRad * 0.85;
+      this.flowPitch = Math.max(-0.9, Math.min(0.45, this.flowPitch - (bestDy / h) * fovRad * 0.75));
+      this._euler.set(this.flowPitch, this.flowYaw, 0, "YXZ");
+      this.env.camera.quaternion.slerp(new THREE.Quaternion().setFromEuler(this._euler), 1 - Math.exp(-18 * dt));
+    }
+    this.prevLuma = luma;
   }
 
   async _requestGyroPermission() {
@@ -271,7 +344,9 @@ export class ARManager {
     this.placed = false;
     this.repositioning = true;
     this.hasHit = false;
+    this.hitFilterReady = false;
     this.xrAnchor = null;
+    this.anchorRequested = false;
 
     this.env.setARMode(true, "webxr");
     this.env.kingdomRoot.visible = false;
@@ -298,7 +373,6 @@ export class ARManager {
       if (!this.placed || this.repositioning) {
         this.placeAtReticle();
       } else {
-        // Already locked! Forward XR select to active AR Games!
         this.onPlacedSelect?.(ev);
       }
     });
@@ -325,11 +399,16 @@ export class ARManager {
     this.placed = false;
     this.repositioning = true;
     this.hasHit = true;
-    this.gyroBaseAlpha = null;
+    this.gyroBaseYaw = null;
+    this.prevLuma = null;
+    this.flowYaw = 0;
+    this.flowPitch = -0.24;
 
     this.env.setARMode(true, "camera");
-    this.env.camera.position.set(0, 0.35, 0);
-    this.env.camera.rotation.set(-0.26, 0, 0);
+    this.env.camera.position.set(0, 0.40, 0);
+    this.env.camera.rotation.set(-0.24, 0, 0);
+    this.smoothedCamQuat.copy(this.env.camera.quaternion);
+    this.targetCamQuat.copy(this.env.camera.quaternion);
 
     this.targetHitPos.set(0, -0.92, -2.5);
     this.smoothedHitPos.copy(this.targetHitPos);
@@ -387,7 +466,7 @@ export class ARManager {
     const scl = new THREE.Vector3();
     this.lastHitMatrix.decompose(pos, quat, scl);
 
-    // Lock position & upright Y orientation cleanly!
+    // Strictly lock world position & upright horizontal horizon
     this.lockedWorldPos.copy(pos);
     this.lockedWorldQuat.set(0, 0, 0, 1);
 
@@ -400,18 +479,15 @@ export class ARManager {
     this.placed = true;
     this.repositioning = false;
     this.reticle.visible = false;
+    this.prevLuma = null;
+
+    // Request real WebXR anchor creation INSIDE next XRFrame callback!
+    if (this.mode === "webxr") {
+      this.anchorRequested = true;
+    }
 
     if (navigator.vibrate) {
       try { navigator.vibrate(25); } catch {}
-    }
-
-    if (this.mode === "webxr" && this.pendingAnchorHit && typeof this.pendingAnchorHit.createAnchor === "function") {
-      this.pendingAnchorHit
-        .createAnchor()
-        .then((anchor) => {
-          this.xrAnchor = anchor;
-        })
-        .catch(() => {});
     }
 
     if (firstPlacement) {
@@ -420,15 +496,15 @@ export class ARManager {
     this.onStateChange?.(this._buildStatePayload());
   }
 
-  /**
-   * RESET POSITION: The ONLY way to unlock and move the placed Kingdom!
-   */
   resetPosition() {
     if (this.mode === "3d") return;
     this.placed = false;
     this.repositioning = true;
     this.xrAnchor = null;
+    this.anchorRequested = false;
     this.pendingAnchorHit = null;
+    this.hitFilterReady = false;
+    this.prevLuma = null;
     this.env.kingdomRoot.visible = false;
     this.reticle.visible = true;
     this.onStateChange?.(this._buildStatePayload());
@@ -439,6 +515,7 @@ export class ARManager {
     if (this.mode !== "3d") {
       this.env.kingdomRoot.scale.setScalar(this.arScale);
     }
+    this.onStateChange?.(this._buildStatePayload());
   }
 
   async exitAR() {
@@ -452,6 +529,7 @@ export class ARManager {
   _cleanupAfterAR() {
     window.removeEventListener("deviceorientation", this._onDeviceOrientation, true);
     this.gyroActive = false;
+    this.prevLuma = null;
     if (this.camStream) {
       this.camStream.getTracks().forEach((t) => t.stop());
       this.camStream = null;
@@ -462,6 +540,7 @@ export class ARManager {
     this.transientHitTestSource = null;
     this.xrSession = null;
     this.xrAnchor = null;
+    this.anchorRequested = false;
     this.pendingAnchorHit = null;
     this.reticle.visible = false;
 
@@ -491,6 +570,7 @@ export class ARManager {
       placed: this.placed,
       repositioning: this.repositioning,
       hasHit: this.hasHit,
+      scale: this.arScale,
       supportsQuickLook: this.capabilities.supportsQuickLook || this.capabilities.isIOS,
       quickLookUrl: EXPERIENCE_CONFIG.assets.usdzFallback,
     };
@@ -501,6 +581,15 @@ export class ARManager {
     this.reticleUniforms.uTime.value = this.elapsed;
     this.reticleUniforms.uLocked.value = this.hasHit ? 1.0 : 0.0;
     this.reticleBrackets.rotation.y += dt * (this.hasHit ? 0.8 : 2.6);
+
+    if (this.mode === "camera-ar") {
+      if (this.gyroActive) {
+        this.smoothedCamQuat.slerp(this.targetCamQuat, 1 - Math.exp(-15 * dt));
+        this.env.camera.quaternion.copy(this.smoothedCamQuat);
+      } else {
+        this._updateOpticalFlow(dt);
+      }
+    }
 
     // Strictly lock placed Kingdom position!
     if (this.mode !== "3d" && this.placed && !this.repositioning) {
@@ -531,7 +620,25 @@ export class ARManager {
   updateXRFrame(frame) {
     if (this.mode !== "webxr" || !frame || !this.xrRefSpace) return;
 
-    // Locked after placement — never drifts!
+    // Create XRAnchor inside the active XRFrame callback (WebXR spec requirement!)
+    if (this.anchorRequested && !this.xrAnchor) {
+      this.anchorRequested = false;
+      if (this.pendingAnchorHit && typeof this.pendingAnchorHit.createAnchor === "function") {
+        this.pendingAnchorHit.createAnchor().then((anchor) => {
+          this.xrAnchor = anchor;
+        }).catch(() => {});
+      } else if (typeof frame.createAnchor === "function") {
+        const xform = new XRRigidTransform(
+          { x: this.lockedWorldPos.x, y: this.lockedWorldPos.y, z: this.lockedWorldPos.z, w: 1 },
+          { x: 0, y: 0, z: 0, w: 1 }
+        );
+        frame.createAnchor(xform, this.xrRefSpace).then((anchor) => {
+          this.xrAnchor = anchor;
+        }).catch(() => {});
+      }
+    }
+
+    // Locked after placement — synced directly to ARCore/SLAM anchor!
     if (this.placed && !this.repositioning) {
       if (this.xrAnchor) {
         const anchorPose = frame.getPose(this.xrAnchor.anchorSpace, this.xrRefSpace);
@@ -541,6 +648,7 @@ export class ARManager {
             anchorPose.transform.position.y,
             anchorPose.transform.position.z
           );
+          this.env.kingdomRoot.quaternion.set(0, 0, 0, 1);
         }
       }
       this.reticle.visible = false;
@@ -559,8 +667,17 @@ export class ARManager {
       const hit = results[0];
       const pose = hit.getPose(this.xrRefSpace);
       if (pose) {
+        const p = pose.transform.position;
+        const rawPos = new THREE.Vector3(p.x, p.y, p.z);
+        if (!this.hitFilterReady) {
+          this.smoothedHitPos.copy(rawPos);
+          this.hitFilterReady = true;
+        } else {
+          this.smoothedHitPos.lerp(rawPos, 0.35);
+        }
+        // Keep reticle strictly horizontal & level on floor
         this.reticle.visible = true;
-        this.reticle.matrix.fromArray(pose.transform.matrix);
+        this.reticle.matrix.makeTranslation(this.smoothedHitPos.x, this.smoothedHitPos.y, this.smoothedHitPos.z);
         this.lastHitMatrix.copy(this.reticle.matrix);
         this.pendingAnchorHit = hit;
         if (!this.hasHit) {

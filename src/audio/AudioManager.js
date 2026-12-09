@@ -17,9 +17,45 @@ export class AudioManager {
 
     this.droneNodes = [];
     this.dronePlaying = false;
+    this.introTimer = null;
+    this.introPlaying = false;
     this.victoryTimer = null;
     this.victoryPlaying = false;
     this.victoryStep = 0;
+  }
+
+  startIntroMusic() {
+    if (!this.ctx || !this.unlocked || this.introPlaying) return;
+    this.introPlaying = true;
+    let step = 0;
+    const notes = [146.83, 174.61, 220.0, 293.66, 261.63, 220.0, 174.61, 164.81];
+    const tick = () => {
+      if (!this.introPlaying || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const freq = notes[step % notes.length];
+      step++;
+      const osc = this.ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+      osc.connect(g);
+      g.connect(this.musicGain);
+      osc.start(now);
+      osc.stop(now + 0.9);
+    };
+    tick();
+    this.introTimer = setInterval(tick, 650);
+  }
+
+  stopIntroMusic() {
+    this.introPlaying = false;
+    if (this.introTimer) {
+      clearInterval(this.introTimer);
+      this.introTimer = null;
+    }
   }
 
   unlock() {

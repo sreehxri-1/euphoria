@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>EUPHORIA — WAY TO LATVERIA | Avengers: Doomsday AR</title>
+  <title>EUPHORIA — WAY TO LATVERIA | Awakening of an Ancient Kingdom</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
@@ -18,15 +18,18 @@
   <video id="ar-camera-feed" autoplay playsinline muted></video>
   <canvas id="experience-canvas"></canvas>
 
-  <!-- Loading Screen featuring Avengers: Doomsday & Latveria Theme Motion Video -->
+  <!-- Loading Screen featuring Latverian Sovereign Character & Citadel AI Motion Video -->
   <div id="loading-screen">
     <canvas id="loading-video-canvas"></canvas>
     <div class="loading-box">
+      <div style="display:flex; justify-content:center; margin-bottom:10px;">
+        <button id="btn-intro-audio" class="bar-btn btn-gold">Tap for Intro Music</button>
+      </div>
       <div class="loading-bar-track">
         <div id="loading-bar-fill"></div>
       </div>
       <div class="loading-meta">
-        <span id="loading-label">Initializing Multiverse Signal…</span>
+        <span id="loading-label">Awakening the Citadel of Latveria…</span>
         <span id="loading-pct">0%</span>
       </div>
     </div>
@@ -37,11 +40,11 @@
     <section id="opening-overlay">
       <div class="opening-card">
         <div class="opening-kicker">COMPUTER SCIENCE DEPARTMENT • RAJAGIRI COLLEGE OF SOCIAL SCIENCES</div>
-        <div class="opening-sub">EUPHORIA • AVENGERS: DOOMSDAY</div>
+        <div class="opening-sub">EUPHORIA PRESENTS</div>
         <h1 class="opening-title">WAY TO LATVERIA</h1>
         <p class="opening-desc">
-          A 40-second cinematic 3D &amp; Augmented Reality awakening with subterranean destruction,
-          ancient mechanisms, fireworks, orchestral music, and interactive AR Games.
+          The Awakening of an Ancient Kingdom — a 40-second cinematic 3D &amp; Augmented Reality experience
+          with subterranean destruction, ancient mechanisms, fireworks, orchestral music, and interactive AR Games.
         </p>
 
         <div class="opening-actions">
@@ -65,6 +68,11 @@
         <div class="single-bar">
           <button id="btn-bar-ar" class="bar-btn btn-emerald">AR Mode</button>
           <button id="btn-bar-place-reset" class="bar-btn btn-emerald" style="display:none">Place</button>
+          <label id="btn-bar-scale-wrap" class="bar-scale-wrap" style="display:none">
+            Scale
+            <input id="ar-scale-slider" type="range" min="0.18" max="1.8" step="0.02" value="0.44" />
+            <span id="ar-scale-val">0.44x</span>
+          </label>
           <button id="btn-bar-reset-play" class="bar-btn">Reset &amp; Play</button>
           <button id="btn-bar-siege" class="bar-btn">Siegebreaker</button>
           <button id="btn-bar-runes" class="bar-btn">Arcane Runes</button>

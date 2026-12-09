@@ -1,7 +1,7 @@
 /**
  * Single-Bar Minimal UI Controller:
- * - No center bars, no Play/Pause button (only Reset & Play), no cluttered multi-bars.
- * - One clean bottom action bar + one tiny top-left status pill.
+ * - No center bars, no Play/Pause button (only Reset & Play).
+ * - Includes inline AR Scale slider in the single bottom bar + Reset Position lock flow.
  */
 export class UIController {
   constructor({ timeline, audio, arManager, gameManager, env, loadingVideo }) {
@@ -17,6 +17,7 @@ export class UIController {
       loadingPct: document.getElementById("loading-pct"),
       loadingBar: document.getElementById("loading-bar-fill"),
       loadingLabel: document.getElementById("loading-label"),
+      btnIntroAudio: document.getElementById("btn-intro-audio"),
       introOverlay: document.getElementById("opening-overlay"),
       btnExpAR: document.getElementById("btn-exp-ar"),
       btnWatch3D: document.getElementById("btn-watch-3d"),
@@ -26,6 +27,9 @@ export class UIController {
       // Single Bottom Bar Buttons
       btnAR: document.getElementById("btn-bar-ar"),
       btnPlaceOrReset: document.getElementById("btn-bar-place-reset"),
+      scaleWrap: document.getElementById("btn-bar-scale-wrap"),
+      scaleSlider: document.getElementById("ar-scale-slider"),
+      scaleReadout: document.getElementById("ar-scale-val"),
       btnResetPlay: document.getElementById("btn-bar-reset-play"),
       btnGameSiege: document.getElementById("btn-bar-siege"),
       btnGameRunes: document.getElementById("btn-bar-runes"),
@@ -70,8 +74,21 @@ export class UIController {
   }
 
   _bindEvents() {
+    // Allow unlocking intro music immediately on loading screen click/tap
+    const unlockIntroAudio = () => {
+      this.audio.unlock();
+      this.audio.startIntroMusic();
+      if (this.el.btnIntroAudio) {
+        this.el.btnIntroAudio.textContent = "Intro Music Playing";
+        this.el.btnIntroAudio.classList.add("active");
+      }
+    };
+    this.el.loadingScreen?.addEventListener("pointerdown", unlockIntroAudio, { once: true });
+    this.el.btnIntroAudio?.addEventListener("click", unlockIntroAudio);
+
     const start3D = () => {
       this.audio.unlock();
+      this.audio.stopIntroMusic();
       this.gameManager.stopGame();
       this.el.introOverlay.classList.add("hidden");
       this.el.hud.classList.add("visible");
@@ -83,6 +100,7 @@ export class UIController {
 
     const toggleAR = async () => {
       this.audio.unlock();
+      this.audio.stopIntroMusic();
       this.el.introOverlay.classList.add("hidden");
       this.el.hud.classList.add("visible");
       if (this.arManager.mode !== "3d") {
@@ -94,7 +112,7 @@ export class UIController {
       try {
         const mode = await this.arManager.enterAR();
         if (mode === "simulated-ar") {
-          this.showToast("Click the green grid or tap Place to lock Kingdom.");
+          this.showToast("Click the green surface grid or tap Place to lock Kingdom.");
         }
       } catch (err) {
         this.showToast("AR error: " + err.message);
@@ -113,14 +131,21 @@ export class UIController {
       }
     });
 
+    this.el.scaleSlider?.addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      this.arManager.setScale(val);
+    });
+
     this.el.btnResetPlay?.addEventListener("click", () => {
       this.audio.unlock();
+      this.audio.stopIntroMusic();
       this.gameManager.stopGame();
       this.timeline.replay();
     });
 
     const launchGame = async (mode) => {
       this.audio.unlock();
+      this.audio.stopIntroMusic();
       this.el.introOverlay.classList.add("hidden");
       this.el.hud.classList.add("visible");
       await this.env.lazyLoadRemainingAssets();
@@ -179,13 +204,22 @@ export class UIController {
         this.el.btnPlaceOrReset.className = "bar-btn btn-emerald";
       }
     }
+    if (this.el.scaleWrap) {
+      this.el.scaleWrap.style.display = inAR ? "inline-flex" : "none";
+    }
+    if (this.el.scaleSlider && state.scale !== undefined) {
+      this.el.scaleSlider.value = String(state.scale.toFixed(2));
+    }
+    if (this.el.scaleReadout && state.scale !== undefined) {
+      this.el.scaleReadout.textContent = `${state.scale.toFixed(2)}x`;
+    }
     if (this.el.quickLookLink) {
       this.el.quickLookLink.style.display = inAR && state.supportsQuickLook ? "inline-flex" : "none";
       if (state.quickLookUrl) this.el.quickLookLink.href = state.quickLookUrl;
     }
     if (inAR && !this.gameManager.active && this.el.statusBadge) {
       this.el.statusBadge.textContent = state.placed
-        ? "AR LOCKED • Tap Reset Position to move"
+        ? "AR LOCKED • Use Reset Position to move"
         : state.hasHit
         ? "FLOOR LOCKED • Tap Place"
         : "SCANNING SURFACE…";

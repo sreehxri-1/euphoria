@@ -1,6 +1,8 @@
 /**
- * Procedural 60fps "Avengers: Doomsday x Way to Latveria" Theme Motion Video
- * rendered on the loading screen canvas.
+ * Cinematic AI-Art Motion Intro Video for Loading Screen:
+ * Showcases the Latverian Mountain Citadel, the Latverian Sovereign Monarch Character,
+ * and the Ancient Emerald Astrolabe Core with Ken Burns motion, mist, sparks, and captions.
+ * (No Doomsday branding on the loading screen.)
  */
 export class LoadingVideo {
   constructor(canvas) {
@@ -8,16 +10,51 @@ export class LoadingVideo {
     this.ctx = canvas.getContext("2d");
     this.running = true;
     this.t = 0;
-    this.sparks = Array.from({ length: 65 }, () => ({
+
+    this.slides = [
+      {
+        src: "./assets/intro/citadel.jpg",
+        title: "A FORGOTTEN REALM BEYOND THE PEAKS",
+        sub: "THE ANCIENT CITADEL OF LATVERIA",
+        zoomFrom: 1.0,
+        zoomTo: 1.16,
+        panX: 0.02,
+      },
+      {
+        src: "./assets/intro/monarch.jpg",
+        title: "THE SOVEREIGN MONARCH AWAKENS",
+        sub: "GUARDIAN OF THE EMERALD SANCTUM",
+        zoomFrom: 1.12,
+        zoomTo: 1.0,
+        panX: -0.02,
+      },
+      {
+        src: "./assets/intro/core.jpg",
+        title: "EUPHORIA — WAY TO LATVERIA",
+        sub: "COMPUTER SCIENCE DEPT • RAJAGIRI COLLEGE OF SOCIAL SCIENCES",
+        zoomFrom: 1.02,
+        zoomTo: 1.18,
+        panX: 0.0,
+      },
+    ];
+
+    this.images = this.slides.map((s) => {
+      const img = new Image();
+      img.src = s.src;
+      return img;
+    });
+
+    this.sparks = Array.from({ length: 55 }, () => ({
       x: Math.random(),
       y: Math.random(),
-      vx: (Math.random() - 0.5) * 0.06,
-      vy: -0.08 - Math.random() * 0.16,
-      size: 1 + Math.random() * 2.5,
-      gold: Math.random() > 0.55,
+      vx: (Math.random() - 0.5) * 0.04,
+      vy: -0.06 - Math.random() * 0.14,
+      size: 1.0 + Math.random() * 2.2,
+      gold: Math.random() > 0.5,
     }));
-    this._loop = this._loop.bind(this);
+
     this._last = performance.now();
+    this._loop = this._loop.bind(this);
     requestAnimationFrame(this._loop);
   }
 
@@ -34,6 +71,23 @@ export class LoadingVideo {
     requestAnimationFrame(this._loop);
   }
 
+  _drawSlide(img, slide, u, alpha, w, h) {
+    if (!img.complete || img.naturalWidth === 0 || alpha <= 0.01) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const zoom = slide.zoomFrom + (slide.zoomTo - slide.zoomFrom) * u;
+    const baseScale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * zoom;
+    const dw = img.naturalWidth * baseScale;
+    const dh = img.naturalHeight * baseScale;
+    const dx = (w - dw) * 0.5 + slide.panX * w * (u - 0.5);
+    const dy = (h - dh) * 0.5;
+
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+  }
+
   _draw(dt) {
     const c = this.canvas;
     const ctx = this.ctx;
@@ -46,20 +100,38 @@ export class LoadingVideo {
     }
     if (w === 0 || h === 0) return;
 
-    const cx = w * 0.5;
-    const cy = h * 0.44;
-    const minDim = Math.min(w, h);
-
-    // Deep cosmic Doomsday emerald/crimson backdrop
-    const bg = ctx.createRadialGradient(cx, cy, minDim * 0.03, cx, cy, minDim * 0.85);
-    bg.addColorStop(0, "#0e3b28");
-    bg.addColorStop(0.42, "#071812");
-    bg.addColorStop(0.75, "#0d060a");
-    bg.addColorStop(1, "#020403");
-    ctx.fillStyle = bg;
+    ctx.fillStyle = "#020504";
     ctx.fillRect(0, 0, w, h);
 
-    // Rising sparks
+    const slideDur = 2.6;
+    const fadeDur = 0.65;
+    const totalCycle = slideDur * this.slides.length;
+    const ct = this.t % totalCycle;
+    const idx = Math.floor(ct / slideDur);
+    const localT = ct - idx * slideDur;
+    const u = localT / slideDur;
+    const nextIdx = (idx + 1) % this.slides.length;
+
+    let alphaCurr = 1.0;
+    let alphaNext = 0.0;
+    if (localT > slideDur - fadeDur) {
+      alphaNext = (localT - (slideDur - fadeDur)) / fadeDur;
+      alphaCurr = 1.0 - alphaNext;
+    }
+
+    this._drawSlide(this.images[idx], this.slides[idx], u, alphaCurr, w, h);
+    if (alphaNext > 0) {
+      this._drawSlide(this.images[nextIdx], this.slides[nextIdx], 0.0, alphaNext, w, h);
+    }
+
+    // Moody emerald/dark vignette & cinematic letterbox bars
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.12, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    vig.addColorStop(0, "rgba(4, 24, 14, 0.12)");
+    vig.addColorStop(1, "rgba(2, 5, 4, 0.88)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    // Floating emerald & gold sparks
     for (const s of this.sparks) {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
@@ -67,71 +139,33 @@ export class LoadingVideo {
         s.y = 1.05;
         s.x = Math.random();
       }
-      ctx.fillStyle = s.gold ? "rgba(240, 194, 80, 0.72)" : "rgba(22, 245, 136, 0.78)";
+      ctx.fillStyle = s.gold ? "rgba(240, 194, 80, 0.72)" : "rgba(22, 245, 136, 0.82)";
       ctx.beginPath();
       ctx.arc(s.x * w, s.y * h, s.size * dpr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Rotating Doomsday / Latveria Eclipse Rings
-    ctx.save();
-    ctx.translate(cx, cy);
-    for (let rIdx = 0; rIdx < 3; rIdx++) {
-      const rad = minDim * (0.19 + rIdx * 0.065);
-      ctx.save();
-      ctx.rotate(this.t * (rIdx % 2 === 0 ? 0.45 : -0.62) + rIdx);
-      ctx.strokeStyle = rIdx === 1 ? "rgba(240, 194, 80, 0.65)" : "rgba(22, 245, 136, 0.65)";
-      ctx.lineWidth = (2.5 - rIdx * 0.4) * dpr;
-      ctx.setLineDash([rad * 0.28, rad * 0.12]);
-      ctx.beginPath();
-      ctx.arc(0, 0, rad, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // Cinema top & bottom bars
+    const barH = Math.round(h * 0.08);
+    ctx.fillStyle = "rgba(2, 4, 3, 0.92)";
+    ctx.fillRect(0, 0, w, barH);
+    ctx.fillRect(0, h - barH * 1.45, w, barH * 1.45);
 
-    // Stylized Avengers-Doomsday "A" Emblem inside Emerald Eclipse
-    const pulse = 1 + 0.04 * Math.sin(this.t * 4.5);
-    ctx.scale(pulse, pulse);
-    const rEmb = minDim * 0.14;
-    ctx.strokeStyle = "#e6b84c";
-    ctx.lineWidth = 4.2 * dpr;
-    ctx.shadowColor = "#16f588";
-    ctx.shadowBlur = 22 * dpr;
-    ctx.beginPath();
-    ctx.arc(0, 0, rEmb, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#22f593";
-    ctx.lineWidth = 5.0 * dpr;
-    ctx.beginPath();
-    ctx.moveTo(-rEmb * 0.48, rEmb * 0.62);
-    ctx.lineTo(0.05 * rEmb, -rEmb * 0.78);
-    ctx.lineTo(rEmb * 0.46, rEmb * 0.62);
-    ctx.moveTo(-rEmb * 0.34, rEmb * 0.16);
-    ctx.lineTo(rEmb * 0.56, rEmb * 0.16);
-    ctx.stroke();
-    ctx.restore();
-
-    // Cinematic Title Sequence cycling during load
-    const phase = Math.floor(this.t / 1.15) % 3;
-    const titles = ["AVENGERS: DOOMSDAY", "WAY TO LATVERIA", "EUPHORIA AWAKENS"];
-    const subs = [
-      "MULTIVERSE INCURSION DETECTED",
-      "A KINGDOM RISES FROM THE EARTH",
-      "RCSS COMPUTER SCIENCE DEPARTMENT",
-    ];
+    // Story captions
+    const activeSlide = alphaNext > 0.5 ? this.slides[nextIdx] : this.slides[idx];
+    const minDim = Math.min(w, h);
     ctx.save();
     ctx.textAlign = "center";
     ctx.fillStyle = "#f2f7f4";
-    ctx.font = `900 ${Math.round(minDim * 0.048)}px "Segoe UI", system-ui, sans-serif`;
-    ctx.shadowColor = "rgba(22, 245, 136, 0.75)";
-    ctx.shadowBlur = 18 * dpr;
-    ctx.fillText(titles[phase], cx, cy + minDim * 0.32);
+    ctx.font = `900 ${Math.round(minDim * 0.042)}px "Segoe UI", system-ui, sans-serif`;
+    ctx.shadowColor = "rgba(22, 245, 136, 0.8)";
+    ctx.shadowBlur = 16 * dpr;
+    ctx.fillText(activeSlide.title, w * 0.5, h - barH * 1.95);
 
     ctx.shadowBlur = 0;
     ctx.fillStyle = "#e6b84c";
-    ctx.font = `700 ${Math.round(minDim * 0.020)}px "Segoe UI", system-ui, sans-serif`;
-    ctx.fillText(subs[phase], cx, cy + minDim * 0.37);
+    ctx.font = `700 ${Math.round(minDim * 0.019)}px "Segoe UI", system-ui, sans-serif`;
+    ctx.fillText(activeSlide.sub, w * 0.5, h - barH * 1.62);
     ctx.restore();
   }
 }

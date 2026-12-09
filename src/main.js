@@ -80,17 +80,17 @@ async function bootstrap() {
   ui = new UIController({ timeline, audio, arManager, gameManager, env, loadingVideo });
 
   const loadStart = performance.now();
-  ui.setLoadingProgress(12, "Avengers: Doomsday × Latveria Signal…");
+  ui.setLoadingProgress(12, "Awakening the Citadel of Latveria…");
   await env.loadInitialAssets((pct, msg) => ui.setLoadingProgress(pct, msg));
 
   ui.setLoadingProgress(82, "Forging Extruded Royal Typography…");
   await typography.loadFonts();
 
-  // Ensure the Doomsday × Latveria theme intro canvas plays smoothly for at least ~2.2s
+  // Play the 3-scene Latverian Sovereign AI Intro Video (~4.6s) while preparing experience
   const elapsedLoad = performance.now() - loadStart;
-  if (elapsedLoad < 2200) {
-    ui.setLoadingProgress(96, "Opening Multiverse Portal…");
-    await new Promise((r) => setTimeout(r, 2200 - elapsedLoad));
+  if (elapsedLoad < 4600) {
+    ui.setLoadingProgress(96, "Summoning the Sovereign of Latveria…");
+    await new Promise((r) => setTimeout(r, 4600 - elapsedLoad));
   }
 
   ui.setLoadingProgress(100, "Latveria Awaits.");
