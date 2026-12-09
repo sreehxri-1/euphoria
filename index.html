@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>EUPHORIA — WAY TO LATVERIA | Awakening of an Ancient Kingdom</title>
+  <title>EUPHORIA — WAY TO LATVERIA | Avengers: Doomsday AR</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
@@ -15,38 +15,33 @@
   </script>
 </head>
 <body>
-  <!-- Camera AR fallback video layer -->
   <video id="ar-camera-feed" autoplay playsinline muted></video>
-
-  <!-- Main Three.js WebGL / WebXR Canvas -->
   <canvas id="experience-canvas"></canvas>
 
-  <!-- Loading Screen with Live Progress Percentage -->
+  <!-- Loading Screen featuring Avengers: Doomsday & Latveria Theme Motion Video -->
   <div id="loading-screen">
+    <canvas id="loading-video-canvas"></canvas>
     <div class="loading-box">
-      <div class="loading-kicker">EUPHORIA • RCSS COMPUTER SCIENCE</div>
-      <h1 class="loading-title">WAY TO LATVERIA</h1>
       <div class="loading-bar-track">
         <div id="loading-bar-fill"></div>
       </div>
       <div class="loading-meta">
-        <span id="loading-label">Preparing Ancient Assets…</span>
+        <span id="loading-label">Initializing Multiverse Signal…</span>
         <span id="loading-pct">0%</span>
       </div>
     </div>
   </div>
 
-  <!-- WebXR DOM Overlay & HUD Container -->
+  <!-- WebXR DOM Overlay & Single-Bar UI -->
   <div id="ar-dom-overlay">
-    <!-- Premium Opening Interface -->
     <section id="opening-overlay">
       <div class="opening-card">
         <div class="opening-kicker">COMPUTER SCIENCE DEPARTMENT • RAJAGIRI COLLEGE OF SOCIAL SCIENCES</div>
-        <div class="opening-sub">EUPHORIA PRESENTS</div>
+        <div class="opening-sub">EUPHORIA • AVENGERS: DOOMSDAY</div>
         <h1 class="opening-title">WAY TO LATVERIA</h1>
         <p class="opening-desc">
-          The Awakening of an Ancient Kingdom — a 68-second cinematic 3D &amp; Augmented Reality experience
-          with subterranean destruction, ancient mechanisms, dynamic extruded typography, fireworks, spatial audio, and two distinct AR Games.
+          A 40-second cinematic 3D &amp; Augmented Reality awakening with subterranean destruction,
+          ancient mechanisms, fireworks, orchestral music, and interactive AR Games.
         </p>
 
         <div class="opening-actions">
@@ -54,101 +49,40 @@
           <button id="btn-watch-3d" class="cta-btn cta-3d">WATCH IN 3D</button>
           <button id="btn-replay-open" class="cta-btn cta-replay">REPLAY EXPERIENCE</button>
         </div>
-
-        <div class="opening-games-row">
-          <span class="games-label">INTERACTIVE AR GAMES:</span>
-          <button id="btn-open-game-siege" class="hud-btn hud-btn-emerald">Siegebreaker (Cannon)</button>
-          <button id="btn-open-game-runes" class="hud-btn hud-btn-gold">Arcane Runes (Pillar Puzzle)</button>
-        </div>
-
-        <a
-          rel="ar"
-          href="./assets/models/way-to-latveria-ar.usdz"
-          class="quicklook-pill"
-          title="Apple iOS AR Quick Look">
-          <img alt="" style="display:none" />
-          Open Native iOS AR Quick Look (.USDZ)
-        </a>
       </div>
     </section>
 
-    <!-- Live Playback, AR Placement & AR Game HUD (Top + Bottom Docked, Center Always Unobstructed!) -->
+    <!-- Minimal Single-Bar HUD (Center of screen 100% unobstructed!) -->
     <div id="hud-overlay">
-      <div class="hud-top-stack">
-        <header class="hud-top">
-          <div class="scene-pill">
-            <span class="dot"></span>
-            <span id="scene-badge">SCENE 01 – THE SIGNAL</span>
-          </div>
-
-          <div class="hud-right-tools">
-            <button id="btn-enter-ar-hud" class="hud-btn hud-btn-emerald">EXPERIENCE IN AR</button>
-            <button id="btn-game-siege-hud" class="hud-btn">Siegebreaker</button>
-            <button id="btn-game-runes-hud" class="hud-btn">Arcane Runes</button>
-            <button id="btn-game-exit-hud" class="hud-btn hud-btn-danger" style="display:none">Exit Game</button>
-            <a id="ios-quicklook-link" rel="ar" href="./assets/models/way-to-latveria-ar.usdz" class="hud-btn hud-btn-gold" style="display:none">
-              <img alt="" style="display:none" />
-              iOS Quick Look
-            </a>
-            <a id="android-sceneviewer-link" href="#" class="hud-btn hud-btn-gold" style="display:none">Scene Viewer</a>
-            <select id="quality-select" class="hud-select" title="Render Quality">
-              <option value="high">Quality: High</option>
-              <option value="balanced">Quality: Balanced</option>
-              <option value="mobile">Quality: Mobile</option>
-            </select>
-          </div>
-        </header>
-
-        <!-- Game HUD Bar docked cleanly at top -->
-        <div id="game-hud-bar" class="game-bar" style="display:none">
-          <strong id="game-hud-title">SIEGEBREAKER</strong>
-          <span id="game-info" class="game-info">Tap targets to fire!</span>
-          <span id="game-score" class="game-stat">Score: 0</span>
-          <span id="game-combo" class="game-combo">x1</span>
-          <span id="game-timer" class="game-stat">50s</span>
-          <span id="game-highscore" class="game-best">Best: 0</span>
-          <button id="btn-game-strike" class="hud-btn hud-btn-emerald">Fire Meteor</button>
+      <div class="hud-top-minimal">
+        <div class="scene-pill">
+          <span class="dot"></span>
+          <span id="scene-badge">SCENE 01 – THE SIGNAL</span>
         </div>
       </div>
 
-      <div class="hud-bottom-stack">
-        <!-- AR Surface Placement Controls docked cleanly at bottom (never in screen center!) -->
-        <div id="ar-controls-bar" class="ar-bar" style="display:none">
-          <span id="ar-hint-text" class="ar-hint">Scanning surface…</span>
-          <button id="btn-ar-place" class="hud-btn hud-btn-emerald">Place Kingdom</button>
-          <button id="btn-ar-reposition" class="hud-btn">Reposition</button>
-          <label class="scale-wrap">
-            Scale
-            <input id="ar-scale-slider" type="range" min="0.16" max="1.8" step="0.02" value="0.44" />
-          </label>
-          <button id="btn-ar-exit" class="hud-btn hud-btn-danger">Exit AR</button>
+      <footer class="single-bar-wrap">
+        <div class="single-bar">
+          <button id="btn-bar-ar" class="bar-btn btn-emerald">AR Mode</button>
+          <button id="btn-bar-place-reset" class="bar-btn btn-emerald" style="display:none">Place</button>
+          <button id="btn-bar-reset-play" class="bar-btn">Reset &amp; Play</button>
+          <button id="btn-bar-siege" class="bar-btn">Siegebreaker</button>
+          <button id="btn-bar-runes" class="bar-btn">Arcane Runes</button>
+          <button id="btn-bar-doomsday" class="bar-btn btn-gold">Doomsday</button>
+          <button id="btn-bar-back-show" class="bar-btn btn-danger" style="display:none">Back to Show</button>
+          <a id="ios-quicklook-link" rel="ar" href="./assets/models/way-to-latveria-ar.usdz" class="bar-btn btn-gold" style="display:none">
+            <img alt="" style="display:none" />
+            Quick Look
+          </a>
+          <button id="btn-bar-sound" class="bar-btn active">Sound: ON</button>
         </div>
-
-        <footer class="hud-bottom">
-          <div class="transport-bar">
-            <button id="btn-play-pause" class="hud-btn active">Pause</button>
-            <button id="btn-replay-hud" class="hud-btn">Replay</button>
-            <input id="timeline-scrubber" type="range" min="0" max="68" step="0.1" value="0" />
-            <span id="time-readout">0:00 / 1:08</span>
-          </div>
-
-          <div class="audio-bar">
-            <button id="btn-sound-toggle" class="hud-btn active">SFX: ON</button>
-            <button id="btn-music-toggle" class="hud-btn active">Music: ON</button>
-            <label class="vol-wrap">
-              Vol
-              <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="0.8" />
-            </label>
-          </div>
-        </footer>
-      </div>
+      </footer>
     </div>
 
-    <!-- AR Game Result Modal -->
     <div id="game-result-modal">
       <div class="game-result-card">
-        <h2 id="game-result-title">LATVERIA CONQUERED!</h2>
-        <p id="game-result-stats">Final Score: 0</p>
+        <h2 id="game-result-title">MISSION COMPLETE</h2>
+        <p id="game-result-stats">Score: 0</p>
         <div class="opening-actions" style="margin-top:16px">
           <button id="btn-game-again" class="cta-btn cta-ar">PLAY AGAIN</button>
           <button id="btn-game-back-show" class="cta-btn cta-3d">BACK TO SHOW</button>

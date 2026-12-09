@@ -9,9 +9,13 @@ import { AnimationTimeline } from "./engine/AnimationTimeline.js";
 import { AudioManager } from "./audio/AudioManager.js";
 import { ARManager } from "./ar/ARManager.js";
 import { ARGameManager } from "./games/ARGameManager.js";
+import { LoadingVideo } from "./ui/LoadingVideo.js";
 import { UIController } from "./ui/UIController.js";
 
 async function bootstrap() {
+  const loadingCanvas = document.getElementById("loading-video-canvas");
+  const loadingVideo = new LoadingVideo(loadingCanvas);
+
   const capabilities = await detectCapabilities();
   const canvas = document.getElementById("experience-canvas");
   const videoEl = document.getElementById("ar-camera-feed");
@@ -44,12 +48,14 @@ async function bootstrap() {
     onStateChange: (state) => ui?.onARStateChange(state),
     onFirstPlace: () => {
       if (gameManager?.active) {
-        timeline.seek(44.5);
+        timeline.seek(38.0);
         timeline.pause();
       } else {
         timeline.replay();
       }
-      ui?.syncPlayButton();
+    },
+    onPlacedSelect: () => {
+      gameManager?.handleXRSelect();
     },
   });
 
@@ -71,16 +77,21 @@ async function bootstrap() {
     onGameUpdate: (state) => ui?.onGameUpdate(state),
   });
 
-  ui = new UIController({ timeline, audio, arManager, gameManager, env });
+  ui = new UIController({ timeline, audio, arManager, gameManager, env, loadingVideo });
 
-  const qSelect = document.getElementById("quality-select");
-  if (qSelect) qSelect.value = capabilities.recommendedQuality;
-
-  ui.setLoadingProgress(8, "Detecting AR & GPU Capabilities…");
+  const loadStart = performance.now();
+  ui.setLoadingProgress(12, "Avengers: Doomsday × Latveria Signal…");
   await env.loadInitialAssets((pct, msg) => ui.setLoadingProgress(pct, msg));
 
   ui.setLoadingProgress(82, "Forging Extruded Royal Typography…");
   await typography.loadFonts();
+
+  // Ensure the Doomsday × Latveria theme intro canvas plays smoothly for at least ~2.2s
+  const elapsedLoad = performance.now() - loadStart;
+  if (elapsedLoad < 2200) {
+    ui.setLoadingProgress(96, "Opening Multiverse Portal…");
+    await new Promise((r) => setTimeout(r, 2200 - elapsedLoad));
+  }
 
   ui.setLoadingProgress(100, "Latveria Awaits.");
   timeline.applyAtTime(0.0, 0.016);
@@ -88,7 +99,7 @@ async function bootstrap() {
 
   setTimeout(() => {
     env.lazyLoadRemainingAssets();
-  }, 350);
+  }, 300);
 
   window.addEventListener("resize", () => env.resize());
 
@@ -102,7 +113,6 @@ async function bootstrap() {
     timeline.update(dt);
     gameManager.update(dt);
     env.update(dt, timeline.elapsed);
-    ui.updateFrame();
     env.render();
   });
 
